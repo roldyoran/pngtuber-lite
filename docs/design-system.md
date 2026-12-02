@@ -67,15 +67,17 @@ sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
    `gap_6` entre secciones.
 6. Todo control clicable tiene `cursor_pointer`, `hover` y `active`. El estado
    seleccionado no depende solo del color: usa radio, chip o texto.
-7. El overlay no pinta fondo: cualquier `bg` en su raíz rompería la
-   transparencia.
+7. El overlay no pinta fondo en el área cliente: cualquier `bg` en su raíz
+   rompería la transparencia. Es una ventana normal con barra superior
+   nativa (título, minimizar, maximizar, cerrar); solo el cliente es
+   transparente.
 8. La ventana de ajustes tiene cabecera y pie fijos. Con ≥ 950 px de ancho, el
    contenido hace scroll a la izquierda y la preview queda fija a la derecha;
    por debajo, la preview se apila arriba y todo comparte un solo scroll.
    Ninguna sección puede quedar cortada.
-9. La ventana de ajustes no se cierra: `on_window_should_close` devuelve
-   `false` y `SC_CLOSE` desaparece del menú del sistema. La única salida es
-   **Salir de la app**.
+9. Cerrar cualquier ventana sale de toda la app: `on_window_should_close`
+   llama a `cx.quit()` en ajustes y en el overlay. **Salir de la app** hace
+   lo mismo.
 10. El overlay real no existe hasta pulsar **Mostrar**. La preview usa el mismo
     `mouth_open` y los mismos PNG; nunca abre una ventana transparente.
 11. No hay animaciones de entrada. El medidor es el único movimiento y solo

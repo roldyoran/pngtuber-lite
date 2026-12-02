@@ -977,7 +977,7 @@ impl SettingsView {
                     .justify_between()
                     .gap_4()
                     .child(ui::hint(
-                        "Se guarda solo. Minimiza la ventana; no se puede cerrar.",
+                        "Se guarda solo. La X cierra toda la app (ajustes + avatar).",
                     ))
                     .child(
                         ui::destructive_button("quit-app", "Salir de la app").on_mouse_down(

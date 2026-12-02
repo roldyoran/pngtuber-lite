@@ -1,12 +1,16 @@
-//! Ventana del avatar: sin fondo, sin bordes, arrastrable.
+//! Ventana del avatar: barra superior nativa y cliente transparente.
 //!
-//! La raíz no pinta nada: el `clear` transparente de GPUI deja ver el
+//! La raíz no pinta fondo: el `clear` transparente de GPUI deja ver el
 //! escritorio y solo se dibuja el PNG del estado actual. Las texturas viven en
 //! `AppState` y las comparte con la previsualización: se decodifican una vez.
 //!
-//! El arrastre es manual: el handler solo guarda el punto de partida y una
-//! tarea mueve la ventana con `SetWindowPos`. Nunca se abre el bucle modal de
-//! `WM_NCLBUTTONDOWN`, que era lo que hacía caer la app al alternar clics.
+//! La ventana es normal (`WindowKind::Normal`) con título, minimizar,
+//! maximizar y cerrar nativos; la X cierra toda la app junto a ajustes.
+//! El arrastre manual del cliente y las ocho zonas de redimensionado siguen
+//! disponibles además de la barra superior y los bordes nativos: el handler
+//! solo guarda el punto de partida y una tarea mueve la ventana con
+//! `SetWindowPos`. Nunca se abre el bucle modal de `WM_NCLBUTTONDOWN`, que
+//! era lo que hacía caer la app al alternar clics.
 
 use std::time::Duration;
 

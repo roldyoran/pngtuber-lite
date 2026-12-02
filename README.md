@@ -4,10 +4,10 @@
 
 [![Build](https://github.com/roldyoran/pngtuber-lite/actions/workflows/build.yml/badge.svg)](https://github.com/roldyoran/pngtuber-lite/actions/workflows/build.yml)
 
-Overlay de escritorio ultraligero para un avatar PNGTuber: una ventana
-transparente, sin bordes y siempre visible encima del escritorio, que abre y
-cierra la boca con tu voz. Sin IA, sin reconocimiento de voz y sin modelos: solo
-RMS, histéresis y dos imágenes.
+Overlay de escritorio ultraligero para un avatar PNGTuber: una ventana con
+barra superior nativa y cliente transparente, siempre visible encima del
+escritorio, que abre y cierra la boca con tu voz. Sin IA, sin
+reconocimiento de voz y sin modelos: solo RMS, histéresis y dos imágenes.
 
 - Rust + GPUI (sin Electron, sin webview).
 - Dos PNG (boca cerrada / boca abierta) con transparencia real por píxel.
@@ -59,11 +59,14 @@ a una copia de los PNG en `avatars\`.
 
 ## Uso diario
 
-- **Arrastrar:** botón izquierdo sobre el avatar.
-- **Redimensionar:** arrastra cualquiera de los cuatro lados o esquinas.
+- **Arrastrar:** botón izquierdo sobre el avatar o desde su barra superior.
+- **Redimensionar:** arrastra cualquiera de los cuatro lados o esquinas
+  (también con los bordes nativos de la ventana).
+- **Barra del avatar:** muestra `PNGTuber Lite · avatar` con minimizar,
+  maximizar y cerrar; la X cierra toda la app.
 - **Abrir ajustes:** clic derecho sobre el avatar.
-- **Ajustes:** la ventana no se puede cerrar; usa **Minimizar** o
-  **Maximizar** de Windows. Sigue en la barra de tareas.
+- **Ajustes:** la X cierra toda la app (ajustes + avatar), igual que
+  **Salir de la app**. Sigue en la barra de tareas junto al avatar.
 - **Ocultar de la pantalla sin cerrar:** en **Ventana** o en la preview, botón
   **Ocultar**. El avatar se aparca fuera de los monitores y **sigue
   renderizando para OBS**. **Mostrar** lo devuelve a su última posición y lo
@@ -87,9 +90,10 @@ El overlay está pensado para `Captura de ventana` con transparencia real:
    la fuente y créala de nuevo**: la selección guardada apuntaba al título
    viejo.
 
-Notas: el overlay no muestra botón en la barra de tareas, pero puede aparecer
-en Alt+Tab (limitación conocida de quitar `WS_EX_TOOLWINDOW`). Con **Ocultar**
-el avatar se aparca fuera de los monitores y OBS lo sigue capturando.
+Notas: el overlay es una ventana normal con barra superior, así que muestra
+botón en la barra de tareas y aparece en Alt+Tab junto a ajustes. Con
+**Ocultar** el avatar se aparca fuera de los monitores y OBS lo sigue
+capturando.
 
 > Si con WGC quedara una línea de 1 px en el borde, activá **Client Area**
 > en las propiedades de la fuente de OBS: la app ya quita el borde DWM y las

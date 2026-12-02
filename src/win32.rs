@@ -67,17 +67,15 @@ mod imp {
         DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
         DwmSetWindowAttribute,
     };
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
-    use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DeleteMenu, DrawMenuBar, GWL_EXSTYLE, GetCursorPos, GetSystemMenu, GetSystemMetrics,
-        GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, ICON_BIG,
-        ICON_SMALL, IMAGE_ICON, LR_SHARED, LoadImageW, MF_BYCOMMAND, SC_CLOSE, SM_CXICON,
-        SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON, SM_XVIRTUALSCREEN,
-        SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-        SendMessageW, SetWindowLongPtrW, SetWindowPos, WM_SETICON, WS_EX_TOOLWINDOW,
+        GWL_EXSTYLE, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
+        HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED,
+        LoadImageW, SM_CXICON, SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON,
+        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, WM_SETICON,
+        WS_EX_TOOLWINDOW,
     };
     use windows::core::PCWSTR;
 
@@ -436,10 +434,11 @@ mod imp {
     /// Prepara el overlay para que OBS lo liste en Captura de ventana.
     ///
     /// Quita `WS_EX_TOOLWINDOW` (OBS filtra esas ventanas al poblar el
-    /// desplegable), quita el borde y las esquinas redondeadas de DWM que WGC
-    /// entrega como reborde grisáceo, y oculta el botón de la barra de tareas
-    /// con `ITaskbarList::DeleteTab`. No cambia el aspecto ni el orden Z:
-    /// quien llama reaplica `set_topmost` y `raise` después.
+    /// desplegable) y quita el borde y las esquinas redondeadas de DWM que WGC
+    /// entrega como reborde grisáceo. Mantiene el botón de la barra de tareas
+    /// para que el overlay se gestione como una ventana normal junto a
+    /// ajustes. No cambia el aspecto ni el orden Z: quien llama reaplica
+    /// `set_topmost` y `raise` después.
     pub fn prepare_capture(window: &Window) {
         let Some(hwnd) = hwnd(window) else {
             return;
@@ -481,17 +480,6 @@ mod imp {
                 &sin_curva as *const _ as *const c_void,
                 std::mem::size_of_val(&sin_curva) as u32,
             );
-        }
-        // SAFETY: GPUI ya inicializó COM con `OleInitialize` en el hilo
-        // principal; `DeleteTab` solo oculta el botón de esta ventana. Si COM
-        // no está disponible se ignora y se acepta el botón en la barra.
-        unsafe {
-            let list: Result<ITaskbarList, _> =
-                CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER);
-            if let Ok(list) = list {
-                let _ = list.HrInit();
-                let _ = list.DeleteTab(hwnd);
-            }
         }
     }
 
@@ -559,29 +547,12 @@ mod imp {
         };
         set_visible_origin(&rect);
     }
-
-    /// Quita `Cerrar` del menú del sistema para que la X nativa quede inactiva.
-    pub fn disable_close(window: &Window) {
-        let Some(hwnd) = hwnd(window) else {
-            return;
-        };
-        // SAFETY: `hwnd` es válido y el menú pertenece a esa ventana. Borrar
-        // `SC_CLOSE` solo deshabilita el comando de cierre; no libera nada.
-        unsafe {
-            let menu = GetSystemMenu(hwnd, false);
-            if menu.0.is_null() {
-                return;
-            }
-            let _ = DeleteMenu(menu, SC_CLOSE, MF_BYCOMMAND);
-            let _ = DrawMenuBar(hwnd);
-        }
-    }
 }
 
 #[cfg(windows)]
 pub use imp::{
-    begin_drag, begin_resize, disable_close, drag_step, park, prepare_capture, raise,
-    remember_origin, resize_step, set_topmost, set_window_icon, show,
+    begin_drag, begin_resize, drag_step, park, prepare_capture, raise, remember_origin,
+    resize_step, set_topmost, set_window_icon, show,
 };
 
 #[cfg(not(windows))]
@@ -637,6 +608,3 @@ pub fn raise(_window: &gpui_kit::Window) {}
 
 #[cfg(not(windows))]
 pub fn show(_window: &gpui_kit::Window) {}
-
-#[cfg(not(windows))]
-pub fn disable_close(_window: &gpui_kit::Window) {}

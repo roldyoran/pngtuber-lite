@@ -74,14 +74,16 @@ Stream WASAPI (cpal) ── callback: RMS → VAD → try_send solo al cambiar
   `PNGTuber Lite · ajustes`) para que OBS las distinga, y ambas reciben el
   icono con `win32::set_window_icon`. Al crear el overlay se fija el título
   y el icono, se llama a `win32::prepare_capture` y después se reaplican
-  `set_topmost` y `raise`; el overlay puede aparecer en Alt+Tab, pero no deja
-  botón en la barra de tareas.
+  `set_topmost` y `raise`; el overlay es una ventana normal con barra
+  superior, así que deja botón en la barra de tareas y aparece en Alt+Tab
+  junto a ajustes.
 - El icono del `.exe` y sus metadatos son un recurso PE: `build.rs` compila
   `assets/icon.ico` con `winresource` (`rc.exe` del Windows SDK). La versión
   que muestra la cabecera de ajustes sale de `CARGO_PKG_VERSION`.
-- La ventana de ajustes no se cierra: `on_window_should_close` devuelve
-  `false` y `SC_CLOSE` se elimina del menú del sistema. El botón **Salir de la
-  app** es la única salida; minimizar/maximizar siguen siendo nativos.
+- Cerrar cualquiera de las dos ventanas sale de toda la app:
+  `on_window_should_close` llama a `cx.quit()` en ajustes y en el overlay.
+  El botón **Salir de la app** hace lo mismo; minimizar/maximizar siguen
+  siendo nativos.
 
 ## Flujo de datos
 
