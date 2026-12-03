@@ -4,32 +4,37 @@ Una sola ventana estilo Veadotube Mini, un solo tema oscuro y controles
 propios. La paleta replica las variables de **shadcn/ui en modo oscuro**;
 la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
 
-## Disposición (Veadotube Mini)
+## Disposición (Veadotube Mini, paneles flotantes)
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│ cabecera 56 px: marca · título · estado #1 · HABLANDO        │
-├────┬───────────────────────────────────────────┬─────────────┤
-│ b  │                                           │ panel 304 px│
-│ a  │          ESCENARIO (fondo + rejilla)      │ scroll:     │
-│ r  │                                           │ estado #1   │
-│ r  │   medidor vertical · avatar arrastrable   │ micrófono   │
-│ a  │                                           │ sensibilidad│
-│ 64 │   barra inferior: dB · nivel · umbral     │ escena      │
-│ px │                                           │             │
-├────┴───────────────────────────────────────────┴─────────────┤
-│ pie: pista OBS · error de guardado · Salir de la app        │
+│ · P PNGTuber Lite · estado #1 · HABLANDO · [Ocultar] ·  (flota)
+│ [M]                                                          │
+│ [#]              E S C E N A R I O                           │ [Estado #1]
+│ [B]   medidor ┃  avatar arrastrable          [Ocultar]       │ [Micrófono]
+│ [C]                                                          │ [Sensib.]
+│ [?]     dB · ━━━━━●━━━ · HABLANDO              (flota)       │ [Escena]
+│                                                              │ [Interfaz]
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- Barra izquierda: botones `rail_button` de 48 px (glifo + etiqueta):
-  MIC, REJILLA, fondo (muestra el actual y rota), CENTRAR y AYUDA.
-- Escenario: fondo chroma u oscuro, rejilla opcional, medidor vertical
-  con umbral a la izquierda y barra de nivel translúcida abajo. El avatar
-  se arrastra con el botón izquierdo y la rueda ajusta la escala.
-- Panel derecho: secciones Estado #1, Micrófono, Sensibilidad y Escena.
-- Lo que se ve en el escenario es lo que sale en OBS: con fondo verde,
-  azul o magenta se agrega un filtro `Chroma Key` en la fuente.
+- Todo flota sobre el escenario a pantalla completa: barra superior,
+  barra izquierda, panel derecho y barra de nivel. Clic derecho alterna.
+- Con la interfaz oculta solo quedan el avatar y el fondo: es lo que
+  captura OBS (transparente real o chroma + `Chroma Key`).
+```
+
+- Barra izquierda flotante: botones `rail_button` de 56 px (glifo +
+  etiqueta): MIC, REJILLA, fondo (muestra el actual y rota), CENTRAR
+  y AYUDA.
+- Escenario a pantalla completa: fondo transparente, chroma, color
+  personalizado R/G/B, oscuro o cuadros; rejilla opcional. El avatar se
+  arrastra con el botón izquierdo y la rueda ajusta la escala.
+- Panel derecho flotante: Estado #1, Micrófono, Sensibilidad, Escena
+  (incluye color personalizado) e Interfaz (ocultar + salir).
+- Barra superior flotante: marca, estado #1, HABLANDO y Ocultar interfaz.
+- Con la interfaz oculta (botón o clic derecho) solo quedan el avatar y
+  el fondo: transparente real sin filtros, o chroma + `Chroma Key`.
 
 ## Tokens
 
@@ -57,6 +62,7 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
 | `chroma_blue` | `#0044ff` | alternativa si el avatar es verde |
 | `chroma_magenta` | `#ff2fd6` | alternativa si la escena es azul |
 | `stage_dark` | `#131316` | escenario neutro sin chroma |
+| `panel_float` | `#0c0c0e` 95 % | paneles flotantes sobre el escenario |
 | `grid_line` | `#ffffff` 14 % | líneas de la rejilla del escenario |
 
 ## Piezas
@@ -99,12 +105,11 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
    `gap_6` entre secciones.
 6. Todo control clicable tiene `cursor_pointer`, `hover` y `active`. El estado
    seleccionado no depende solo del color: usa radio, chip o texto.
-7. El escenario es opaco: el fondo lo pinta la vista (chroma u oscuro), no
-   una ventana transparente. La rejilla y los medidores van debajo o a los
-   bordes para no tapar el avatar.
-8. El panel derecho hace scroll; el escenario nunca. Ninguna sección puede
-   quedar cortada: con ventanas bajas, el panel desplaza y el escenario se
-   encoge.
+7. El escenario es transparente por píxel (`Transparent`) o un chroma
+   sólido a elegir (verde, azul, magenta o personalizado R/G/B). La
+   rejilla y los medidores flotan por encima solo con la interfaz visible.
+8. El panel derecho flota con su propio scroll; el escenario ocupa toda
+   el área cliente. Ninguna sección puede quedar cortada.
 9. Cerrar la ventana sale de toda la app: `on_window_should_close` llama a
    `cx.quit()`. **Salir de la app** hace lo mismo.
 10. No hay animaciones de entrada. Los medidores son el único movimiento y

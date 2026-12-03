@@ -20,7 +20,7 @@ use crate::features::audio::AudioStatus;
 use crate::features::audio::Vad;
 use crate::features::audio::devices::DeviceEntry;
 use crate::features::avatar::{self, AvatarSlot};
-use crate::features::settings::{Settings, StageBackground};
+use crate::features::settings::{Settings, StageBackground, StageSettings};
 use crate::shared::ui;
 
 const MAX_DEVICE_ROWS: usize = 4;
@@ -33,6 +33,16 @@ const METER_IDLE_FRAME: Duration = Duration::from_millis(500);
 /// Tamaño base del avatar a escala 1.0, en píxeles lógicos.
 const AVATAR_BASE: f32 = 320.0;
 
+/// Datos compartidos por la barra superior y la barra de nivel.
+struct MeterData {
+    level: f32,
+    threshold: f32,
+    db_text: String,
+    state_text: &'static str,
+    state_color: Rgba,
+    mouth_open: bool,
+}
+
 pub struct SettingsView {
     state: Entity<AppState>,
     right_scroll: ScrollHandle,
@@ -42,6 +52,9 @@ pub struct SettingsView {
     avatar_drag: Option<Point<Pixels>>,
     /// Muestra la ayuda de OBS sobre el escenario.
     show_help: bool,
+    /// La interfaz flota sobre el escenario. Oculta, solo queda el avatar
+    /// para que OBS capture únicamente al personaje.
+    show_ui: bool,
     #[allow(dead_code)]
     observed: Subscription,
     #[allow(dead_code)]
@@ -95,6 +108,7 @@ impl SettingsView {
             display_db: METER_FLOOR_DB,
             avatar_drag: None,
             show_help: false,
+            show_ui: true,
             observed,
             ticker,
         }
@@ -159,64 +173,95 @@ impl SettingsView {
         }
     }
 
-    fn header(&self, mouth_open: bool, status: &AudioStatus) -> Div {
-        let (state_text, state_color) = match status {
-            AudioStatus::Running(_) if mouth_open => ("HABLANDO", ui::success()),
+    /// Muestra u oculta toda la interfaz. Oculta solo queda el avatar:
+    /// es lo que captura OBS. No se persiste: siempre arranca visible.
+    fn toggle_ui(&mut self, cx: &mut Context<Self>) {
+        self.show_ui = !self.show_ui;
+        cx.notify();
+    }
+
+    /// Datos compartidos por la barra superior y la barra de nivel.
+    fn meter_data(&self, cx: &mut App) -> MeterData {
+        let state = self.state.read(cx);
+        let running = matches!(state.audio_status, AudioStatus::Running(_));
+        let level = if running {
+            db_fraction(self.display_db)
+        } else {
+            0.0
+        };
+        let threshold = db_fraction(Vad::threshold_db(state.settings.audio.sensitivity));
+        let db_text = if running {
+            format_db(self.display_db)
+        } else {
+            "—".to_string()
+        };
+        let (state_text, state_color) = match &state.audio_status {
+            AudioStatus::Running(_) if state.mouth_open => ("HABLANDO", ui::success()),
             AudioStatus::Running(_) => ("SILENCIO", ui::faint()),
             AudioStatus::Starting => ("CONECTANDO", ui::warning()),
             AudioStatus::Error(_) => ("ERROR", ui::danger()),
             AudioStatus::Stopped => ("APAGADO", ui::faint()),
         };
+        MeterData {
+            level,
+            threshold,
+            db_text,
+            state_text,
+            state_color,
+            mouth_open: state.mouth_open,
+        }
+    }
+
+    /// Barra superior flotante: marca, estado y ocultar interfaz.
+    fn top_bar(&self, cx: &mut Context<Self>) -> Div {
+        let meter = self.meter_data(cx);
 
         div()
+            .absolute()
+            .top(px(12.))
+            .left(px(88.))
+            .right(px(328.))
             .flex()
             .flex_row()
             .items_center()
             .justify_between()
             .gap_3()
-            .flex_shrink_0()
-            .h(px(56.))
             .px(px(12.))
-            .border_b_1()
+            .py(px(8.))
+            .rounded_lg()
+            .bg(ui::panel_float())
+            .border_1()
             .border_color(ui::border())
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_3()
+                    .gap_2()
+                    .min_w_0()
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .w(px(32.))
-                            .h(px(32.))
+                            .flex_shrink_0()
+                            .w(px(24.))
+                            .h(px(24.))
                             .rounded_md()
                             .bg(ui::primary())
-                            .text_sm()
+                            .text_xs()
                             .font_weight(FontWeight::BOLD)
                             .text_color(ui::primary_fg())
                             .child("P"),
                     )
-                    .child(
-                        div().flex().flex_col().gap(px(1.)).child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(ui::fg())
-                                .child("PNGTuber Lite"),
-                        ),
-                    ),
+                    .child(ui::chip("estado #1", ui::muted()))
+                    .child(ui::chip(meter.state_text, meter.state_color)),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(ui::chip("estado #1", ui::muted()))
-                    .child(ui::chip(state_text, state_color)),
+                ui::ghost_button("hide-ui", "Ocultar interfaz").on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_ui(cx)),
+                ),
             )
     }
 
@@ -225,14 +270,18 @@ impl SettingsView {
         let grid_on = settings.stage.show_grid;
 
         div()
+            .absolute()
+            .left(px(12.))
+            .top(px(12.))
             .flex()
             .flex_col()
             .items_center()
             .gap_2()
-            .flex_shrink_0()
-            .w(px(64.))
-            .py(px(10.))
-            .border_r_1()
+            .w(px(72.))
+            .py(px(8.))
+            .rounded_lg()
+            .bg(ui::panel_float())
+            .border_1()
             .border_color(ui::border())
             .child(
                 ui::rail_button("rail-mic", "M", "MIC", mic_on).on_mouse_down(
@@ -282,61 +331,44 @@ impl SettingsView {
             )
     }
 
-    fn stage_background_color(background: StageBackground) -> Rgba {
-        match background {
+    fn stage_background_color(stage: &StageSettings) -> Rgba {
+        match stage.background {
+            StageBackground::Transparent => rgba(0x00000000),
             StageBackground::Green => ui::chroma_green(),
             StageBackground::Blue => ui::chroma_blue(),
             StageBackground::Magenta => ui::chroma_magenta(),
             StageBackground::Dark => ui::stage_dark(),
             StageBackground::Checker => ui::stage_dark(),
+            StageBackground::Custom => rgb(custom_hex(stage)),
         }
     }
 
-    /// Escenario central: fondo chroma, rejilla, avatar arrastrable,
-    /// medidor vertical, barra de nivel y ayuda de OBS.
+    /// Escenario a pantalla completa: fondo, rejilla y avatar arrastrable.
+    /// La interfaz flota por encima; clic derecho la oculta o la muestra.
     fn stage(&self, cx: &mut Context<Self>) -> Div {
-        let (settings, mouth_open, status, closed, open) = {
+        let (settings, mouth_open, closed, open) = {
             let state = self.state.read(cx);
             (
                 state.settings.clone(),
                 state.mouth_open,
-                state.audio_status.clone(),
                 state.avatar_closed.clone(),
                 state.avatar_open.clone(),
             )
         };
         let image = if mouth_open { open } else { closed };
-        let running = matches!(status, AudioStatus::Running(_));
-        let level = if running {
-            db_fraction(self.display_db)
-        } else {
-            0.0
-        };
-        let threshold_fraction = db_fraction(Vad::threshold_db(settings.audio.sensitivity));
-        let db_text = if running {
-            format_db(self.display_db)
-        } else {
-            "—".to_string()
-        };
-        let (state_text, state_color) = match &status {
-            AudioStatus::Running(_) if mouth_open => ("HABLANDO", ui::success()),
-            AudioStatus::Running(_) => ("SILENCIO", ui::faint()),
-            AudioStatus::Starting => ("CONECTANDO", ui::warning()),
-            AudioStatus::Error(_) => ("ERROR", ui::danger()),
-            AudioStatus::Stopped => ("APAGADO", ui::faint()),
-        };
 
         let side = (AVATAR_BASE * settings.stage.scale).round().max(48.0);
         let offset_x = settings.stage.offset_x;
         let offset_y = settings.stage.offset_y;
 
         let mut stage = div()
-            .relative()
-            .flex_1()
-            .min_w_0()
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .w_full()
             .h_full()
             .overflow_hidden()
-            .bg(Self::stage_background_color(settings.stage.background));
+            .bg(Self::stage_background_color(&settings.stage));
 
         if settings.stage.background == StageBackground::Checker {
             stage = stage.child(ui::checkerboard(14, 9));
@@ -388,6 +420,12 @@ impl SettingsView {
                         this.state.update(cx, |state, _| state.persist());
                     }
                 }),
+            )
+            // Clic derecho: oculta la interfaz (o la devuelve). Con la
+            // interfaz oculta, OBS captura solo al personaje.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_ui(cx)),
             )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 let delta = match event.delta {
@@ -449,52 +487,63 @@ impl SettingsView {
         }
         center = center.child(avatar);
         stage = stage.child(center);
-
-        // Medidor vertical a la izquierda, como en Veadotube Mini.
-        stage = stage.child(
-            div()
-                .absolute()
-                .left(px(12.))
-                .top(px(56.))
-                .bottom(px(64.))
-                .w(px(10.))
-                .child(ui::vertical_meter(level, threshold_fraction, mouth_open)),
-        );
-
-        // Barra inferior de nivel sobre el escenario.
-        stage = stage.child(
-            div()
-                .absolute()
-                .left(px(32.))
-                .right(px(12.))
-                .bottom(px(12.))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .px(px(12.))
-                .py(px(8.))
-                .rounded_md()
-                .bg(rgba(0x00000088))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ui::fg())
-                        .child(db_text),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .child(ui::meter(level, threshold_fraction, mouth_open)),
-                )
-                .child(ui::chip(state_text, state_color)),
-        );
-
-        if self.show_help {
-            stage = stage.child(self.obs_help(cx));
-        }
         stage
+    }
+
+    /// Interfaz que flota sobre el escenario: medidor vertical y barra de
+    /// nivel. Solo se dibuja con la interfaz visible.
+    fn stage_chrome(&self, cx: &mut Context<Self>) -> Div {
+        let meter = self.meter_data(cx);
+
+        div()
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .w_full()
+            .h_full()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(12.))
+                    .top(px(64.))
+                    .bottom(px(64.))
+                    .w(px(10.))
+                    .child(ui::vertical_meter(
+                        meter.level,
+                        meter.threshold,
+                        meter.mouth_open,
+                    )),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(88.))
+                    .right(px(328.))
+                    .bottom(px(12.))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded_lg()
+                    .bg(ui::panel_float())
+                    .border_1()
+                    .border_color(ui::border())
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ui::fg())
+                            .child(meter.db_text),
+                    )
+                    .child(div().flex_1().child(ui::meter(
+                        meter.level,
+                        meter.threshold,
+                        meter.mouth_open,
+                    )))
+                    .child(ui::chip(meter.state_text, meter.state_color)),
+            )
     }
 
     fn obs_help(&self, cx: &mut Context<Self>) -> Div {
@@ -533,11 +582,13 @@ impl SettingsView {
                     .child(
                         ui::card_body()
                             .gap_2()
-                            .child(ui::hint("1 · Fuente → Captura de ventana."))
-                            .child(ui::hint("2 · Ventana: PNGTuber Lite."))
-                            .child(ui::hint("3 · Método: Windows 10 (1903+) (WGC)."))
+                            .child(ui::hint("1 · Fuente → Captura de ventana (método WGC)."))
+                            .child(ui::hint("2 · Ventana: PNGTuber Lite + Client Area."))
                             .child(ui::hint(
-                                "4 · Con fondo verde, azul o magenta agregá el filtro Chroma Key.",
+                                "3 · Ocultá la interfaz: en OBS solo sale el personaje.",
+                            ))
+                            .child(ui::hint(
+                                "4 · Transparente no necesita Chroma Key; con verde, azul, magenta o personalizado agregá el filtro.",
                             ))
                             .child(ui::hint(
                                 "Lo que ves en el escenario es lo que sale: arrastrá el avatar y usá la rueda para el tamaño.",
@@ -576,21 +627,33 @@ impl SettingsView {
                 cx,
             ))
             .child(self.sensitivity_section(&settings, &status, mouth_open, cx))
-            .child(self.scene_section(&settings, cx));
+            .child(self.scene_section(&settings, cx))
+            .child(self.interface_section(cx));
         if let Some(message) = storage_error {
             sections = sections.child(div().text_xs().text_color(ui::danger()).child(message));
         }
 
         div()
             .id("right-panel")
-            .flex_shrink_0()
+            .absolute()
+            .top(px(12.))
+            .right(px(12.))
+            .bottom(px(12.))
             .w(px(304.))
-            .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.right_scroll)
-            .border_l_1()
+            .rounded_lg()
+            .bg(ui::panel_float())
+            .border_1()
             .border_color(ui::border())
-            .child(sections)
+            .overflow_hidden()
+            .child(
+                div()
+                    .id("right-panel-body")
+                    .w_full()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.right_scroll)
+                    .child(sections),
+            )
     }
 
     /// Estado #1: las dos imágenes que se alternan al hablar, con miniatura.
@@ -1072,6 +1135,24 @@ impl SettingsView {
                 ),
             );
         }
+        let mut specials = ui::segmented();
+        for option in [StageBackground::Transparent, StageBackground::Custom] {
+            specials = specials.child(
+                ui::segment(
+                    ("bg", option as usize),
+                    option.title(),
+                    background == option,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.update_state(cx, move |state| {
+                            state.set_stage_background(option);
+                        });
+                    }),
+                ),
+            );
+        }
 
         ui::section(
             "Escena",
@@ -1088,8 +1169,53 @@ impl SettingsView {
                             .child(ui::label("Fondo del escenario"))
                             .child(chromas)
                             .child(neutrals)
+                            .child(specials)
                             .child(ui::hint(
-                                "Verde, azul y magenta se recortan con Chroma Key.",
+                                "Verde, azul, magenta y personalizado se recortan con Chroma Key.",
+                            )),
+                    )
+                    .child(ui::divider())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(ui::label("Color personalizado"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .w(px(40.))
+                                            .h(px(40.))
+                                            .flex_shrink_0()
+                                            .rounded_md()
+                                            .border_1()
+                                            .border_color(ui::border())
+                                            .bg(rgb(custom_hex(&settings.stage))),
+                                    )
+                                    .child(ui::hint("Mové un canal y se aplica al fondo.")),
+                            )
+                            .child(Self::channel_stepper(
+                                "Rojo",
+                                settings.stage.custom_r,
+                                0,
+                                cx,
+                            ))
+                            .child(Self::channel_stepper(
+                                "Verde",
+                                settings.stage.custom_g,
+                                1,
+                                cx,
+                            ))
+                            .child(Self::channel_stepper(
+                                "Azul",
+                                settings.stage.custom_b,
+                                2,
+                                cx,
                             )),
                     )
                     .child(ui::divider())
@@ -1202,45 +1328,89 @@ impl SettingsView {
         )
     }
 
-    fn footer(&self, storage_error: Option<&str>, cx: &mut Context<Self>) -> Div {
-        let mut footer = div()
+    /// Ocultar la interfaz y salir: lo que deja solo al personaje en OBS.
+    fn interface_section(&self, cx: &mut Context<Self>) -> Div {
+        ui::section("Interfaz", "Oculta para que OBS capture solo al personaje.").child(
+            ui::card().child(
+                ui::card_body()
+                    .child(
+                        ui::button("hide-ui-panel", "Ocultar interfaz")
+                            .w_full()
+                            .justify_center()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_ui(cx)),
+                            ),
+                    )
+                    .child(ui::hint(
+                        "Clic derecho en el escenario también la oculta o la muestra.",
+                    ))
+                    .child(ui::divider())
+                    .child(
+                        ui::destructive_button("quit-app", "Salir de la app")
+                            .w_full()
+                            .justify_center()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.quit()),
+                            ),
+                    ),
+            ),
+        )
+    }
+
+    /// Paso de un canal (0-255) del color personalizado. Elegir un valor
+    /// lo aplica al fondo al instante.
+    fn channel_stepper(label: &'static str, value: u8, channel: u8, cx: &mut Context<Self>) -> Div {
+        let down = value.saturating_sub(8);
+        let up = value.saturating_add(8);
+        let (down_id, up_id) = match channel {
+            0 => ("custom-r-down", "custom-r-up"),
+            1 => ("custom-g-down", "custom-g-up"),
+            _ => ("custom-b-down", "custom-b-up"),
+        };
+
+        div()
             .flex()
-            .flex_col()
-            .gap_2()
-            .flex_shrink_0()
-            .px(px(12.))
-            .py(px(10.))
-            .border_t_1()
-            .border_color(ui::border())
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(ui::label(label))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .child(ui::hint(
-                        "Se guarda solo. En OBS: Captura de ventana → PNGTuber Lite (WGC) + Chroma Key.",
+                    .gap_2()
+                    .child(ui::icon_button(down_id, "−").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            this.update_state(cx, move |state| match channel {
+                                0 => state.set_custom_red(down),
+                                1 => state.set_custom_green(down),
+                                _ => state.set_custom_blue(down),
+                            });
+                        }),
                     ))
-                    .child(
-                        ui::destructive_button("quit-app", "Salir de la app").on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|_, _: &MouseDownEvent, _, cx| cx.quit()),
-                        ),
-                    ),
-            );
-
-        if let Some(message) = storage_error {
-            footer = footer.child(
-                div()
-                    .text_xs()
-                    .text_color(ui::danger())
-                    .child(message.to_string()),
-            );
-        }
-
-        footer
+                    .child(ui::value_badge(format!("{value}")))
+                    .child(ui::icon_button(up_id, "+").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            this.update_state(cx, move |state| match channel {
+                                0 => state.set_custom_red(up),
+                                1 => state.set_custom_green(up),
+                                _ => state.set_custom_blue(up),
+                            });
+                        }),
+                    )),
+            )
     }
+}
+
+/// Color personalizado del fondo como hexadecimal para `rgb()`.
+fn custom_hex(stage: &StageSettings) -> u32 {
+    ((stage.custom_r as u32) << 16) | ((stage.custom_g as u32) << 8) | (stage.custom_b as u32)
 }
 
 /// Lleva un nivel en dBFS a la escala visible 0..=1.
@@ -1255,33 +1425,25 @@ fn format_db(db: f32) -> String {
 
 impl Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (settings, mouth_open, status, storage_error) = {
-            let state = self.state.read(cx);
-            (
-                state.settings.clone(),
-                state.mouth_open,
-                state.audio_status.clone(),
-                state.storage_error.clone(),
-            )
-        };
+        let settings = self.state.read(cx).settings.clone();
+        let show_ui = self.show_ui;
 
-        div()
+        let mut root = div()
             .size_full()
-            .flex()
-            .flex_col()
-            .bg(ui::window_bg())
+            .relative()
             .text_color(ui::fg())
-            .child(self.header(mouth_open, &status))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.left_rail(&settings, cx))
-                    .child(self.stage(cx))
-                    .child(self.right_panel(cx)),
-            )
-            .child(self.footer(storage_error.as_deref(), cx))
+            .child(self.stage(cx));
+
+        if show_ui {
+            root = root
+                .child(self.top_bar(cx))
+                .child(self.left_rail(&settings, cx))
+                .child(self.right_panel(cx))
+                .child(self.stage_chrome(cx));
+            if self.show_help {
+                root = root.child(self.obs_help(cx));
+            }
+        }
+        root
     }
 }

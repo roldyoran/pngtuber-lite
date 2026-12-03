@@ -14,9 +14,12 @@ y dos imágenes.
 - Dos PNG (boca cerrada / boca abierta) con transparencia real por píxel.
 - VAD por umbral en dBFS con tiempos de ataque/cierre para no parpadear.
 - Selección de micrófono por identificador estable.
-- Todo en una pantalla: el escenario **es** lo que sale en OBS.
-- Avatar arrastrable en el escenario y rueda para el tamaño; fondo chroma
-  (verde/azul/magenta) para recortar con `Chroma Key`.
+- Todo en una pantalla flotante al estilo Veadotube: la interfaz flota
+  sobre el escenario y se puede ocultar para que OBS capture solo al
+  personaje (clic derecho o botón **Ocultar interfaz**).
+- Avatar arrastrable en el escenario y rueda para el tamaño; fondo
+  transparente, chroma (verde/azul/magenta), color personalizado RGB o
+  cuadros para previsualizar con transparencia.
 - Ajustes con guardado automático, sin botón Guardar.
 
 ## Requisitos
@@ -51,8 +54,11 @@ y estado/micrófono/sensibilidad a la derecha.
    umbral. Ajusta hasta que la etiqueta cambie entre `SILENCIO` y `HABLANDO`
    con tu voz normal, sin abrirse con ruido de fondo.
 4. Arrastrá el avatar en el escenario para colocarlo y usá la rueda para su
-   tamaño. Elegí el fondo (verde, azul o magenta) según lo que recortes
-   en OBS.
+   tamaño. Elegí el fondo: transparente (solo sale el personaje), verde,
+   azul, magenta, personalizado (canales R/G/B) o cuadros.
+5. Para transmitir, ocultá la interfaz (botón **Ocultar interfaz**, en la
+   barra superior o en **Interfaz**, o clic derecho en el escenario). En
+   OBS solo aparecerá el personaje; clic derecho para traerla de vuelta.
 
 Los cambios se guardan solos en `%APPDATA%\pngtuber-lite\settings.json`,
 junto a una copia de los PNG en `avatars\`.
@@ -61,13 +67,16 @@ junto a una copia de los PNG en `avatars\`.
 
 - **Mover:** botón izquierdo sobre el avatar, dentro del escenario.
 - **Tamaño:** rueda del ratón sobre el escenario, o −/+ en **Escena**.
-- **Centrar:** botón **C** de la barra izquierda, o **Centrar avatar**.
-- **Fondo:** botón **B** de la barra izquierda (rota verde → azul →
-  magenta → oscuro → cuadros), o en **Escena**.
+- **Ocultar interfaz:** botón en la barra superior, en **Interfaz** o clic
+  derecho en el escenario. Solo queda el personaje sobre fondo
+  transparente: ideal para OBS. Clic derecho para mostrarla de nuevo.
+- **Fondo:** botón **B** de la barra izquierda (rota transparente → verde →
+  azul → magenta → oscuro → cuadros → personalizado), o en **Escena**,
+  donde también hay canales R/G/B para un color exacto.
 - **Rejilla:** botón **#** para la guía de centrado.
 - **Micrófono:** botón **M** para activar o silenciar la detección.
 - **Ayuda OBS:** botón **?** con los pasos de captura.
-- **Salir del todo:** botón **Salir de la app** en el pie.
+- **Salir del todo:** botón **Salir de la app** en **Interfaz**.
 
 ## Captura en OBS
 
@@ -76,10 +85,13 @@ La ventana única está pensada para `Captura de ventana`:
 1. En OBS, añade una fuente **Captura de ventana**.
 2. Como método elige **Windows 10 (1903 y posteriores)** (WGC). El método
    automático usa BitBlt para esta clase de ventana y sale en negro.
-3. En ventana elige **PNGTuber Lite**.
-4. Si usás fondo verde, azul o magenta, agregá el filtro **Chroma Key**
-   a la fuente y elegí el color correspondiente.
-5. Recortá la fuente al escenario si no querés que se vean las barras.
+3. En ventana elegí **PNGTuber Lite** y activá **Client Area** (recorta la
+   barra de título: solo sale el área del escenario).
+4. Ocultá la interfaz de la app: en OBS solo aparecerá el personaje.
+5. Si usás fondo verde, azul, magenta o personalizado, agregá el filtro
+   **Chroma Key** a la fuente y elegí el color correspondiente. Con fondo
+   transparente no necesitás ningún filtro.
+6. Recortá la fuente si querés encuadrar solo al personaje.
 
 > Si con WGC quedara una línea de 1 px en el borde, activá **Client Area**
 > en las propiedades de la fuente de OBS.

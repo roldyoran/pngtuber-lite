@@ -527,6 +527,12 @@ pub fn stage_dark() -> Rgba {
     rgba(0x131316ff)
 }
 
+/// Panel flotante sobre el escenario: tarjeta casi opaca para que la
+/// interfaz se lea sobre cualquier fondo, incluso transparente.
+pub fn panel_float() -> Rgba {
+    rgba(0x0c0c0ef2)
+}
+
 /// Línea de la rejilla del escenario, blanca al 14 %.
 pub fn grid_line() -> Rgba {
     rgba(0xffffff24)

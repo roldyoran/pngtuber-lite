@@ -4,9 +4,10 @@ Monolito modular por features, con fronteras explícitas entre estado, sistema
 operativo y vista. Es la misma forma de `gentle-shell-gpui`, reducida a lo que
 este producto necesita.
 
-La app es **una sola ventana** estilo Veadotube Mini: escenario central con
-el avatar, barra izquierda de escena y panel derecho de estado, micrófono,
-sensibilidad y escena. Lo que se ve en el escenario es lo que sale en OBS.
+La app es **una sola ventana transparente** estilo Veadotube Mini: escenario
+con el avatar a pantalla completa del área cliente, paneles de
+configuración flotando por encima y botón para ocultar la interfaz. Con
+la interfaz oculta, en OBS solo sale el personaje.
 
 ## Componentes
 
@@ -28,11 +29,11 @@ flowchart TD
 | --- | --- | --- |
 | `src/main.rs` | `application().run`, rutas, ajustes y apertura de la ventana única. | lógica de producto |
 | `src/app.rs` | `AppState`: ajustes, boca, estado de audio, handle de la ventana y escena; bomba canal → `notify` | dibujar ni decidir VAD |
-| `src/window.rs` | `WindowOptions` de la ventana única (`PNGTuber Lite`), apertura y "siempre visible" | controles |
+| `src/window.rs` | `WindowOptions` de la ventana única (`PNGTuber Lite`, fondo transparente), apertura y "siempre visible" | controles |
 | `src/win32.rs` | `unsafe` aislado: topmost, traer al frente e icono de ventana (`set_window_icon` con `WM_SETICON`) | reglas de negocio |
 | `features/avatar` | validar/copiar PNG y decodificar una vez; las texturas las comparten escenario y miniaturas | conocer el audio ni GPUI |
 | `features/audio` | enumerar dispositivos, hilo dueño, stream cpal, VAD, eventos | tocar GPUI |
-| `features/settings` | esquema v1, rutas de datos, escritura atómica y la vista única (barras + escenario + panel) | abrir más ventanas |
+| `features/settings` | esquema v1, rutas de datos, escritura atómica y la vista única (barras y paneles flotantes + escenario + ocultar interfaz) | abrir más ventanas |
 | `shared/ui` | tokens y piezas visuales | conocer features |
 
 ## Hilos
@@ -69,6 +70,9 @@ Stream WASAPI (cpal) ── callback: RMS → VAD → try_send solo al cambiar
   GPUI (sin `SetWindowPos` ni bucle modal): el desplazamiento vive en
   `StageSettings` y se persiste al soltar el botón, no en cada píxel. La
   rueda ajusta la escala y persiste por paso, como los steppers.
+- Clic derecho en el escenario (o botón **Ocultar interfaz**) alterna
+  `show_ui`: oculta, solo quedan el avatar y el fondo. Es estado de sesión,
+  no se persiste: siempre arranca visible.
 - La ventana tiene título único (`PNGTuber Lite`) para distinguirla en OBS
   y recibe el icono con `win32::set_window_icon`.
 - El icono del `.exe` y sus metadatos son un recurso PE: `build.rs` compila

@@ -167,6 +167,38 @@ impl AppState {
         self.persist();
     }
 
+    /// Canal del color personalizado (0-255). Elegir un canal aplica el
+    /// fondo personalizado al instante, como un selector de color.
+    pub fn set_custom_red(&mut self, value: u8) {
+        self.set_custom_channel(0, value);
+    }
+
+    pub fn set_custom_green(&mut self, value: u8) {
+        self.set_custom_channel(1, value);
+    }
+
+    pub fn set_custom_blue(&mut self, value: u8) {
+        self.set_custom_channel(2, value);
+    }
+
+    fn set_custom_channel(&mut self, channel: u8, value: u8) {
+        let current = match channel {
+            0 => self.settings.stage.custom_r,
+            1 => self.settings.stage.custom_g,
+            _ => self.settings.stage.custom_b,
+        };
+        if current == value && self.settings.stage.background == StageBackground::Custom {
+            return;
+        }
+        match channel {
+            0 => self.settings.stage.custom_r = value,
+            1 => self.settings.stage.custom_g = value,
+            _ => self.settings.stage.custom_b = value,
+        }
+        self.settings.stage.background = StageBackground::Custom;
+        self.persist();
+    }
+
     pub fn set_show_grid(&mut self, show_grid: bool) {
         if self.settings.stage.show_grid == show_grid {
             return;

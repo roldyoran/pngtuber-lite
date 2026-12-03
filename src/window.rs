@@ -1,10 +1,10 @@
 //! Ventana única de la aplicación, estilo Veadotube Mini.
 //!
-//! Todo ocurre en una sola ventana: escenario central con el avatar,
-//! barra izquierda de escena y panel derecho de estados, micrófono y
-//! sensibilidad. No hay overlay separado: lo que se ve en el escenario es
-//! lo que se captura en OBS (fondo verde/azul + `Chroma Key`, o cuadros para
-//! previsualizar con transparencia).
+//! Todo ocurre en una sola ventana transparente: escenario con el avatar
+//! a pantalla completa del área cliente, paneles de configuración flotando
+//! por encima y botón para ocultar la interfaz. Sin overlay separado: con
+//! la interfaz oculta, lo que se captura en OBS es solo el personaje
+//! (fondo transparente o chroma + `Chroma Key`).
 
 use gpui_kit::*;
 
@@ -13,7 +13,6 @@ use crate::features::settings::SettingsView;
 
 /// Título único de la ventana, para distinguirla en OBS.
 pub const MAIN_TITLE: &str = "PNGTuber Lite";
-
 /// Tamaño inicial de la ventana única. Cabe en 1366×768 con aire para
 /// la barra superior.
 pub fn main_bounds(cx: &mut App) -> Bounds<Pixels> {
@@ -33,7 +32,9 @@ pub fn main_options(bounds: Bounds<Pixels>) -> WindowOptions {
         is_resizable: true,
         is_minimizable: true,
         window_min_size: Some(size(px(900.), px(600.))),
-        window_background: WindowBackgroundAppearance::Opaque,
+        // Transparente por píxel: los paneles flotan sobre el escenario y,
+        // con la interfaz oculta, en OBS solo sale el personaje.
+        window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     }
 }

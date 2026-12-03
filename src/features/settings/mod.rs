@@ -72,11 +72,13 @@ pub struct WindowSettings {
     pub always_on_top: bool,
 }
 
-/// Fondo del escenario central. Verde y azul están pensados para
-/// `Chroma Key` en OBS; cuadros y oscuro son solo previsualización.
+/// Fondo del escenario. Transparente deja ver el escritorio (para que en
+/// OBS solo salga el personaje); verde, azul y magenta se recortan con
+/// `Chroma Key`; cuadros y oscuro son solo previsualización.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StageBackground {
     #[default]
+    Transparent,
     Green,
     Blue,
     Magenta,
@@ -85,32 +87,38 @@ pub enum StageBackground {
 }
 
 impl StageBackground {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
+        Self::Transparent,
         Self::Green,
         Self::Blue,
         Self::Magenta,
         Self::Dark,
         Self::Checker,
+        Self::Custom,
     ];
 
     pub fn title(self) -> &'static str {
         match self {
+            Self::Transparent => "Transparente",
             Self::Green => "Verde",
             Self::Blue => "Azul",
             Self::Magenta => "Magenta",
             Self::Dark => "Oscuro",
             Self::Checker => "Cuadros",
+            Self::Custom => "Personalizado",
         }
     }
 
     /// Avanza al siguiente fondo (botón de la barra izquierda).
     pub fn next(self) -> Self {
         match self {
+            Self::Transparent => Self::Green,
             Self::Green => Self::Blue,
             Self::Blue => Self::Magenta,
             Self::Magenta => Self::Dark,
             Self::Dark => Self::Checker,
-            Self::Checker => Self::Green,
+            Self::Checker => Self::Custom,
+            Self::Custom => Self::Transparent,
         }
     }
 }
@@ -125,16 +133,39 @@ pub struct StageSettings {
     pub offset_y: f32,
     /// Escala del avatar. 1.0 = 320 px de base.
     pub scale: f32,
+    /// Color personalizado del fondo (canales 0-255). Se usa cuando el
+    /// fondo es `Custom`; elegir un canal lo aplica al instante.
+    #[serde(default = "default_custom_red")]
+    pub custom_r: u8,
+    #[serde(default = "default_custom_green")]
+    pub custom_g: u8,
+    #[serde(default = "default_custom_blue")]
+    pub custom_b: u8,
+}
+
+fn default_custom_red() -> u8 {
+    0
+}
+
+fn default_custom_green() -> u8 {
+    177
+}
+
+fn default_custom_blue() -> u8 {
+    64
 }
 
 impl Default for StageSettings {
     fn default() -> Self {
         Self {
-            background: StageBackground::Green,
+            background: StageBackground::Transparent,
             show_grid: true,
             offset_x: 0.0,
             offset_y: 0.0,
             scale: 1.0,
+            custom_r: default_custom_red(),
+            custom_g: default_custom_green(),
+            custom_b: default_custom_blue(),
         }
     }
 }
