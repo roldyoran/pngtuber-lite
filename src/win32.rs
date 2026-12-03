@@ -1,6 +1,6 @@
-//! Shim Win32: arrastre manual, redimensionado, siempre visible y modo OBS.
+//! Shim Win32: arrastre manual, redimensionado, icono y modo OBS.
 //!
-//! GPUI 0.3.14 no expone arrastre ni `always_on_top` en Windows. Todo el
+//! GPUI 0.3.14 no expone arrastre en Windows. Todo el
 //! `unsafe` de la aplicación vive en este módulo y tiene una justificación por
 //! llamada. Ni el arrastre ni el redimensionado usan el bucle modal de
 //! `WM_NCLBUTTONDOWN`: consultan el cursor y mueven con `SetWindowPos`, así un
@@ -73,12 +73,11 @@ mod imp {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
-        HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED,
-        LoadImageW, SM_CXICON, SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON,
-        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, WM_SETICON,
-        WS_EX_TOOLWINDOW,
+        GWL_EXSTYLE, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HWND_TOP,
+        ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, LoadImageW, SM_CXICON, SM_CXSMICON,
+        SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+        SetWindowLongPtrW, SetWindowPos, WM_SETICON, WS_EX_TOOLWINDOW,
     };
     use windows::core::PCWSTR;
 
@@ -315,32 +314,6 @@ mod imp {
         })
     }
 
-    /// Pone la ventana por encima (o por debajo) del resto sin moverla.
-    pub fn set_topmost(window: &Window, always_on_top: bool) {
-        let Some(hwnd) = hwnd(window) else {
-            return;
-        };
-        let insert_after = if always_on_top {
-            HWND_TOPMOST
-        } else {
-            HWND_NOTOPMOST
-        };
-        // SAFETY: `hwnd` es válido mientras la ventana exista; el flag
-        // `SWP_NOMOVE | SWP_NOSIZE` garantiza que solo cambia el orden Z y
-        // `SWP_NOACTIVATE` evita robar el foco.
-        unsafe {
-            let _ = SetWindowPos(
-                hwnd,
-                Some(insert_after),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            );
-        }
-    }
-
     fn park_hwnd(hwnd: HWND) {
         if PARKED.swap(true, Ordering::Relaxed) {
             return;
@@ -411,10 +384,10 @@ mod imp {
         }
     }
 
-    /// Sube el overlay al frente sin robar el foco.
+    /// Sube la ventana al frente sin robar el foco.
     ///
-    /// `HWND_TOP` respeta la banda de orden Z: si ya es topmost queda arriba
-    /// del resto; si no, queda por encima de la ventana de ajustes (normal).
+    /// `HWND_TOP` respeta la banda de orden Z: queda por encima de las
+    /// demás ventanas normales sin volverse siempre-visible.
     pub fn raise(window: &Window) {
         let Some(hwnd) = hwnd(window) else {
             return;
@@ -439,9 +412,8 @@ mod imp {
     /// Quita `WS_EX_TOOLWINDOW` (OBS filtra esas ventanas al poblar el
     /// desplegable) y quita el borde y las esquinas redondeadas de DWM que WGC
     /// entrega como reborde grisáceo. Mantiene el botón de la barra de tareas
-    /// para que el overlay se gestione como una ventana normal junto a
-    /// ajustes. No cambia el aspecto ni el orden Z: quien llama reaplica
-    /// `set_topmost` y `raise` después.
+    /// para que la ventana se gestione como una ventana normal. No cambia
+    /// el aspecto ni el orden Z: quien llama reaplica `raise` después.
     pub fn prepare_capture(window: &Window) {
         let Some(hwnd) = hwnd(window) else {
             return;
@@ -591,7 +563,7 @@ mod imp {
 #[cfg(windows)]
 pub use imp::{
     begin_drag, begin_resize, drag_step, park, pick_color, prepare_capture, raise, remember_origin,
-    resize_step, set_topmost, set_window_icon, show,
+    resize_step, set_window_icon, show,
 };
 
 #[cfg(not(windows))]
@@ -626,9 +598,6 @@ pub fn drag_step() -> Option<DragStep> {
 pub fn resize_step() -> Option<DragStep> {
     None
 }
-
-#[cfg(not(windows))]
-pub fn set_topmost(_window: &gpui_kit::Window, _always_on_top: bool) {}
 
 #[cfg(not(windows))]
 pub fn set_window_icon(_window: &gpui_kit::Window) {}

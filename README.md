@@ -111,7 +111,7 @@ src/
 ├── main.rs          arranque: abre la ventana única
 ├── app.rs           AppState + bomba de eventos de audio
 ├── window.rs        opciones y apertura de la ventana única
-├── win32.rs         shim aislado: siempre visible e icono
+├── win32.rs         shim aislado: icono y selector de color
 ├── shared/ui.rs     tokens y controles propios
 └── features/
     ├── avatar/      carga, copia y decodificación de PNG

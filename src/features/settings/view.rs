@@ -154,15 +154,6 @@ impl SettingsView {
         }
     }
 
-    fn apply_topmost(&self, topmost: bool, cx: &mut Context<Self>) {
-        let handle = self.state.read(cx).main_window;
-        if let Some(handle) = handle {
-            let _ = handle.update(cx, |_, window, _| {
-                crate::win32::set_topmost(window, topmost);
-            });
-        }
-    }
-
     /// Muestra u oculta toda la interfaz. Oculta solo queda el avatar:
     /// es lo que captura OBS. No se persiste: siempre arranca visible.
     fn toggle_ui(&mut self, cx: &mut Context<Self>) {
@@ -1003,7 +994,6 @@ impl SettingsView {
     fn scene_section(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
         let background = settings.stage.background;
         let show_grid = settings.stage.show_grid;
-        let topmost = settings.window.always_on_top;
         let percent = (settings.stage.scale * 100.0).round() as i32;
         let smaller = (settings.stage.scale - 0.1).clamp(0.2, 4.0);
         let bigger = (settings.stage.scale + 0.1).clamp(0.2, 4.0);
@@ -1189,34 +1179,7 @@ impl SettingsView {
                                 }),
                             ),
                     )
-                    .child(ui::hint("Arrastrá el avatar en el escenario para moverlo."))
-                    .child(ui::divider())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(ui::label("Siempre visible"))
-                                    .child(ui::hint("Por encima de las demás ventanas.")),
-                            )
-                            .child(ui::switch("always-on-top", topmost).on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                    let next = !this.state.read(cx).settings.window.always_on_top;
-                                    this.update_state(cx, move |state| {
-                                        state.set_always_on_top(next);
-                                    });
-                                    this.apply_topmost(next, cx);
-                                }),
-                            )),
-                    ),
+                    .child(ui::hint("Arrastrá el avatar en el escenario para moverlo.")),
             ),
         )
     }

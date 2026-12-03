@@ -69,16 +69,3 @@ pub fn open_main(state: Entity<AppState>, cx: &mut App) -> anyhow::Result<()> {
     state.update(cx, |state, _| state.main_window = Some(handle));
     Ok(())
 }
-
-/// Aplica "siempre visible" a la ventana única.
-pub fn apply_topmost(state: &Entity<AppState>, cx: &mut App) {
-    let (handle, topmost) = {
-        let state = state.read(cx);
-        (state.main_window, state.settings.window.always_on_top)
-    };
-    if let Some(handle) = handle {
-        let _ = handle.update(cx, |_, window, _| {
-            crate::win32::set_topmost(window, topmost);
-        });
-    }
-}

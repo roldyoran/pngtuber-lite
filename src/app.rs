@@ -145,14 +145,6 @@ impl AppState {
         self.apply_audio();
     }
 
-    pub fn set_always_on_top(&mut self, always_on_top: bool) {
-        if self.settings.window.always_on_top == always_on_top {
-            return;
-        }
-        self.settings.window.always_on_top = always_on_top;
-        self.persist();
-    }
-
     pub fn set_stage_background(&mut self, background: StageBackground) {
         if self.settings.stage.background == background {
             return;

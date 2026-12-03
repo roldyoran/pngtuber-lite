@@ -22,7 +22,6 @@ pub struct Settings {
     pub schema_version: u32,
     pub audio: AudioSettings,
     pub avatar: AvatarSettings,
-    pub window: WindowSettings,
     /// Escena de la ventana única (estilo Veadotube Mini). Los archivos
     /// viejos no la traen: `default` la rellena sin migraciones.
     #[serde(default)]
@@ -35,7 +34,6 @@ impl Default for Settings {
             schema_version: SCHEMA_VERSION,
             audio: AudioSettings::default(),
             avatar: AvatarSettings::default(),
-            window: WindowSettings::default(),
             stage: StageSettings::default(),
         }
     }
@@ -65,11 +63,6 @@ pub struct AvatarSettings {
     /// Ruta relativa al directorio de datos (`avatars/closed.png`).
     pub closed: Option<String>,
     pub open: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct WindowSettings {
-    pub always_on_top: bool,
 }
 
 /// Fondo del escenario. Transparente deja ver el escritorio (para que en
@@ -167,14 +160,6 @@ impl Default for StageSettings {
             custom_r: default_custom_red(),
             custom_g: default_custom_green(),
             custom_b: default_custom_blue(),
-        }
-    }
-}
-
-impl Default for WindowSettings {
-    fn default() -> Self {
-        Self {
-            always_on_top: true,
         }
     }
 }

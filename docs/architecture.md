@@ -22,15 +22,15 @@ flowchart TD
     App --> Settings
     Settings --> State["AppState (observado)"]
     Settings --> UI["shared/ui: tokens"]
-    Settings --> Native["win32: topmost e icono"]
+    Settings --> Native["win32: icono y selector de color"]
 ```
 
 | Pieza | Responsabilidad | No hace |
 | --- | --- | --- |
 | `src/main.rs` | `application().run`, rutas, ajustes y apertura de la ventana única. | lógica de producto |
 | `src/app.rs` | `AppState`: ajustes, boca, estado de audio, handle de la ventana y escena; bomba canal → `notify` | dibujar ni decidir VAD |
-| `src/window.rs` | `WindowOptions` de la ventana única (`PNGTuber Lite`, fondo transparente), apertura y "siempre visible" | controles |
-| `src/win32.rs` | `unsafe` aislado: topmost, traer al frente e icono de ventana (`set_window_icon` con `WM_SETICON`) | reglas de negocio |
+| `src/window.rs` | `WindowOptions` de la ventana única (`PNGTuber Lite`, fondo transparente) y apertura | controles |
+| `src/win32.rs` | `unsafe` aislado: traer al frente, selector de color e icono de ventana (`set_window_icon` con `WM_SETICON`) | reglas de negocio |
 | `features/avatar` | validar/copiar PNG y decodificar una vez; las texturas las comparten escenario y miniaturas | conocer el audio ni GPUI |
 | `features/audio` | enumerar dispositivos, hilo dueño, stream cpal, VAD, eventos | tocar GPUI |
 | `features/settings` | esquema v1, rutas de datos, escritura atómica y la vista única (barras y paneles flotantes + escenario + ocultar interfaz) | abrir más ventanas |
