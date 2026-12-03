@@ -17,8 +17,8 @@ use pngtuber_lite::window;
 fn main() {
     gpui_kit::application().run(|cx| {
         gpui_kit::init(cx);
-        // Los componentes del kit (deslizador, selector de color) usan
-        // el tema global: oscuro para que combinen con la interfaz.
+        // El campo hexadecimal del kit usa el tema global: oscuro para que
+        // combine con la interfaz.
         gpui_kit::component::theme::Theme::change(
             gpui_kit::component::theme::ThemeMode::Dark,
             None,

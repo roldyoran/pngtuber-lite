@@ -18,8 +18,8 @@ y dos imágenes.
   sobre el escenario y se puede ocultar para que OBS capture solo al
   personaje (clic derecho o botón **Ocultar interfaz**).
 - Avatar arrastrable en el escenario y rueda para el tamaño; fondo
-  transparente, chroma (verde/azul/magenta), color personalizado RGB o
-  cuadros para previsualizar con transparencia.
+  transparente, chroma (verde/azul/magenta), color personalizado en
+  hexadecimal o cuadros para previsualizar con transparencia.
 - Ajustes con guardado automático, sin botón Guardar.
 
 ## Requisitos
@@ -51,12 +51,12 @@ y estado/micrófono/sensibilidad a la derecha.
 2. En **Micrófono**, elige el dispositivo (o deja el predeterminado del
    sistema) y comprueba que el estado diga *Escuchando*.
 3. En **Sensibilidad**, habla y observa el medidor: la rayita ámbar es el
-   umbral. Arrastrá el deslizador hasta que la etiqueta cambie entre
+   umbral. Ajustá con −/+ o los presets hasta que la etiqueta cambie entre
    `SILENCIO` y `HABLANDO` con tu voz normal, sin abrirse con ruido de
    fondo.
 4. Arrastrá el avatar en el escenario para colocarlo y usá la rueda para su
    tamaño. Elegí el fondo: transparente (solo sale el personaje), verde,
-   azul, magenta, personalizado (paletas o hexadecimal) o cuadros.
+   azul, magenta, personalizado (ingresá el color en hexadecimal) o cuadros.
 5. Para transmitir, ocultá la interfaz (botón **Ocultar interfaz**, en la
    barra superior o en **Interfaz**, o clic derecho en el escenario). En
    OBS solo aparecerá el personaje; clic derecho para traerla de vuelta.
@@ -67,13 +67,14 @@ junto a una copia de los PNG en `avatars\`.
 ## Uso diario
 
 - **Mover:** botón izquierdo sobre el avatar, dentro del escenario.
-- **Tamaño:** rueda del ratón sobre el escenario, o −/+ en **Escena**.
+- **Tamaño:** rueda del ratón sobre el escenario.
 - **Ocultar interfaz:** botón en la barra superior, en **Interfaz** o clic
   derecho en el escenario. Solo queda el personaje sobre fondo
   transparente: ideal para OBS. Clic derecho para mostrarla de nuevo.
 - **Fondo:** botón **B** de la barra izquierda (rota transparente → verde →
   azul → magenta → oscuro → cuadros → personalizado), o en **Escena**:
-  lista de fondos y selector de color (paletas, hexadecimal, deslizadores).
+  lista de fondos y campo hexadecimal (ingresá el color en hexadecimal,
+  con o sin #, por ejemplo `#00B140` o `00B140`).
 - **Rejilla:** botón **#** para la guía de centrado.
 - **Micrófono:** botón **M** para activar o silenciar la detección.
 - **Ayuda OBS:** botón **?** con los pasos de captura.
@@ -111,7 +112,7 @@ src/
 ├── main.rs          arranque: abre la ventana única
 ├── app.rs           AppState + bomba de eventos de audio
 ├── window.rs        opciones y apertura de la ventana única
-├── win32.rs         shim aislado: icono y selector de color
+├── win32.rs         shim aislado: icono y ventana
 ├── shared/ui.rs     tokens y controles propios
 └── features/
     ├── avatar/      carga, copia y decodificación de PNG

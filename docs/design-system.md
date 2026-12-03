@@ -28,8 +28,8 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
   etiqueta): MIC, REJILLA, fondo (muestra el actual y rota), CENTRAR
   y AYUDA.
 - Escenario a pantalla completa: fondo transparente, chroma, color
-  personalizado (selector del kit: paletas, hexadecimal, deslizadores),
-  oscuro o cuadros; rejilla opcional. El avatar se
+  personalizado en hexadecimal (se ingresa en hexadecimal, por ejemplo
+  `#00B140`), oscuro o cuadros; rejilla opcional. El avatar se
   arrastra con el botón izquierdo y la rueda ajusta la escala.
 - Panel derecho flotante: Estado #1, Micrófono, Sensibilidad, Escena
   (incluye color personalizado) e Interfaz (ocultar + salir).
@@ -107,7 +107,7 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
 6. Todo control clicable tiene `cursor_pointer`, `hover` y `active`. El estado
    seleccionado no depende solo del color: usa radio, chip o texto.
 7. El escenario es transparente por píxel (`Transparent`) o un chroma
-   sólido a elegir (verde, azul, magenta o personalizado R/G/B). La
+   sólido a elegir (verde, azul, magenta o personalizado en hexadecimal). La
    rejilla y los medidores flotan por encima solo con la interfaz visible.
 8. El panel derecho flota con su propio scroll; el escenario ocupa toda
    el área cliente. Ninguna sección puede quedar cortada.

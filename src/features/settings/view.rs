@@ -9,13 +9,12 @@
 //!
 //! Sin botón "Guardar": cada control confirma su cambio, lo persiste y avisa
 //! al resto de la aplicación. Los controles base son piezas de
-//! `shared::ui`; el deslizador de umbral y el selector de color vienen de
-//! la librería de componentes de GPUI Kit.
+//! `shared::ui`; el campo hexadecimal usa el `Input` de la librería de
+//! componentes de GPUI Kit.
 
 use std::time::Duration;
 
-use gpui_kit::component::color_picker::{ColorPickerEvent, ColorPickerState, ColorSelect};
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 
 use crate::app::AppState;
@@ -48,18 +47,13 @@ pub struct SettingsView {
     /// La interfaz flota sobre el escenario. Oculta, solo queda el avatar
     /// para que OBS capture únicamente al personaje.
     show_ui: bool,
-    /// Deslizador del umbral (GPUI Kit): la rayita amarilla se arrastra a
-    /// donde se quiera sin perder la lectura exacta ni los presets.
-    threshold: Entity<SliderState>,
-    /// Selector de color del fondo (GPUI Kit): paletas, hexadecimal y
-    /// deslizadores, sincronizado con el color personalizado.
-    color: Entity<ColorPickerState>,
+    /// Campo hexadecimal del fondo personalizado (GPUI Kit): al escribir
+    /// un color válido se aplica al fondo como Personalizado al instante.
+    hex_input: Entity<InputState>,
     #[allow(dead_code)]
     observed: Subscription,
     #[allow(dead_code)]
-    threshold_sub: Subscription,
-    #[allow(dead_code)]
-    color_sub: Subscription,
+    hex_sub: Subscription,
     #[allow(dead_code)]
     ticker: Task<()>,
 }
@@ -67,45 +61,24 @@ pub struct SettingsView {
 impl SettingsView {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let observed = cx.observe(&state, |_, _, cx| cx.notify());
-        // El deslizador refleja la sensibilidad guardada; al arrastrarlo se
-        // persiste el umbral como con cualquier otro control.
-        let sensitivity = state.read(cx).settings.audio.sensitivity;
-        let threshold = cx.new(|_| {
-            SliderState::new()
-                .min(0.0)
-                .max(100.0)
-                .step(1.0)
-                .default_value(sensitivity as f32)
-        });
-        let threshold_sub = cx.subscribe(&threshold, |this, _, event: &SliderEvent, cx| {
-            if let SliderEvent::Change(value) = event {
-                let next = value.start().round().clamp(0.0, 100.0) as u8;
-                this.update_state(cx, |state| state.set_sensitivity(next));
-            }
-        });
-        // El selector parte del color personalizado guardado; al elegir se
-        // aplica al fondo como si fuera el botón Elegir.
+        // El campo parte del color personalizado guardado; al escribir un
+        // hexadecimal válido se aplica al fondo al instante.
         let (custom_r, custom_g, custom_b) = {
             let stage = &state.read(cx).settings.stage;
             (stage.custom_r, stage.custom_g, stage.custom_b)
         };
-        let color = cx.new(|cx| {
-            ColorPickerState::new(window, cx).default_value(Hsla::from(Rgba {
-                r: custom_r as f32 / 255.0,
-                g: custom_g as f32 / 255.0,
-                b: custom_b as f32 / 255.0,
-                a: 1.0,
-            }))
+        let initial_hex = format!("#{custom_r:02X}{custom_g:02X}{custom_b:02X}");
+        let hex_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("#RRGGBB")
+                .default_value(initial_hex)
         });
-        let color_sub = cx.subscribe(&color, |this, _, event: &ColorPickerEvent, cx| {
-            if let ColorPickerEvent::Change(Some(picked)) = event {
-                let rgb = picked.to_rgb();
-                let next = (
-                    (rgb.r * 255.0).round() as u8,
-                    (rgb.g * 255.0).round() as u8,
-                    (rgb.b * 255.0).round() as u8,
-                );
-                this.update_state(cx, |state| state.set_custom_rgb(next));
+        let hex_sub = cx.subscribe(&hex_input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let text = this.hex_input.read(cx).value().to_string();
+                if let Some(next) = parse_hex_color(&text) {
+                    this.update_state(cx, |state| state.set_custom_rgb(next));
+                }
             }
         });
         let ticker = cx.spawn(async move |this, cx| {
@@ -153,11 +126,9 @@ impl SettingsView {
             avatar_drag: None,
             show_help: false,
             show_ui: true,
-            threshold,
-            color,
+            hex_input,
             observed,
-            threshold_sub,
-            color_sub,
+            hex_sub,
             ticker,
         }
     }
@@ -212,48 +183,28 @@ impl SettingsView {
         }
     }
 
-    /// Empuja la sensibilidad al deslizador cuando cambió por otro control
-    /// (presets, −/+). Con guarda de igualdad: sin bucle de repintado.
-    fn sync_threshold(&self, settings: &Settings, window: &mut Window, cx: &mut Context<Self>) {
-        let want = settings.audio.sensitivity as f32;
-        let current = self.threshold.read(cx).value().start();
-        if (current - want).abs() > f32::EPSILON {
-            self.threshold.update(cx, |slider, cx| {
-                slider.set_value(want, window, cx);
-            });
-        }
-    }
-
-    /// Empuja el color personalizado al selector cuando cambió por otro
-    /// camino. Compara en RGB de 8 bits: sin bucle de repintado.
-    fn sync_color(&self, settings: &Settings, window: &mut Window, cx: &mut Context<Self>) {
-        let want = (
+    /// Empuja el color personalizado al campo hexadecimal cuando cambió por
+    /// otro camino. Compara el RGB parseado para no pelear con lo que el
+    /// usuario está escribiendo (mayúsculas, sin `#`, etc.).
+    fn sync_hex(&self, settings: &Settings, window: &mut Window, cx: &mut Context<Self>) {
+        let want_rgb = (
             settings.stage.custom_r,
             settings.stage.custom_g,
             settings.stage.custom_b,
         );
-        let current = self.color.read(cx).value().map(|picked| {
-            let rgb = picked.to_rgb();
-            (
-                (rgb.r * 255.0).round() as u8,
-                (rgb.g * 255.0).round() as u8,
-                (rgb.b * 255.0).round() as u8,
-            )
-        });
-        if current != Some(want) {
-            self.color.update(cx, |picker, cx| {
-                picker.set_value(
-                    Hsla::from(Rgba {
-                        r: want.0 as f32 / 255.0,
-                        g: want.1 as f32 / 255.0,
-                        b: want.2 as f32 / 255.0,
-                        a: 1.0,
-                    }),
-                    window,
-                    cx,
-                );
-            });
+        let want = format!("#{:02X}{:02X}{:02X}", want_rgb.0, want_rgb.1, want_rgb.2);
+        let current = self.hex_input.read(cx).value().to_string();
+        if current == want {
+            return;
         }
+        // Si el texto actual ya representa el mismo color, no lo pises:
+        // el usuario puede estar escribiendo en minúsculas o sin `#`.
+        if parse_hex_color(&current) == Some(want_rgb) {
+            return;
+        }
+        self.hex_input.update(cx, |input, cx| {
+            input.set_value(want, window, cx);
+        });
     }
 
     /// Muestra u oculta toda la interfaz. Oculta solo queda el avatar:
@@ -1041,21 +992,6 @@ impl SettingsView {
                             )
                             .child(ui::hint("0 dB")),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(ui::label("Umbral manual"))
-                            .child(
-                                Slider::new(&self.threshold)
-                                    .text_color(ui::warning())
-                                    .accessibility_label("Umbral de sensibilidad"),
-                            )
-                            .child(ui::hint(
-                                "Arrastrá el punto amarillo a donde veas tu voz.",
-                            )),
-                    )
                     .child(ui::divider())
                     .child(
                         div()
@@ -1100,9 +1036,19 @@ impl SettingsView {
     fn scene_section(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
         let background = settings.stage.background;
         let show_grid = settings.stage.show_grid;
-        let percent = (settings.stage.scale * 100.0).round() as i32;
-        let smaller = (settings.stage.scale - 0.1).clamp(0.2, 4.0);
-        let bigger = (settings.stage.scale + 0.1).clamp(0.2, 4.0);
+        // Aviso visible: si el texto no es un hexadecimal válido se muestra
+        // en rojo, sin aplicar el fondo. Acepta con o sin `#`.
+        let hex_text = self.hex_input.read(cx).value().to_string();
+        let hex_empty = hex_text.trim().is_empty();
+        let hex_valid = parse_hex_color(&hex_text).is_some();
+        let hex_error = if !hex_empty && !hex_valid {
+            div()
+                .text_xs()
+                .text_color(ui::danger())
+                .child("Ese texto no es un color válido. Usá 6 dígitos en hexadecimal, con o sin #, por ejemplo #00B140 o 00B140.")
+        } else {
+            div()
+        };
 
         let mut bg_list = div()
             .flex()
@@ -1144,22 +1090,34 @@ impl SettingsView {
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .child(ui::label("Color personalizado"))
-                            .child(ColorSelect::new(&self.color).featured_colors(vec![
-                                Hsla::from(ui::chroma_green()),
-                                Hsla::from(ui::chroma_blue()),
-                                Hsla::from(ui::chroma_magenta()),
-                                Hsla::from(ui::stage_dark()),
-                                Hsla::from(Rgba {
-                                    r: 1.0,
-                                    g: 1.0,
-                                    b: 1.0,
-                                    a: 1.0,
-                                }),
-                            ]))
+                            .child(ui::label("Color personalizado (hexadecimal)"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .w(px(40.))
+                                            .h(px(40.))
+                                            .flex_shrink_0()
+                                            .rounded_md()
+                                            .border_1()
+                                            .border_color(ui::border())
+                                            .bg(rgb(custom_hex(&settings.stage))),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(Input::new(&self.hex_input)),
+                                    ),
+                            )
                             .child(ui::hint(
-                                "Paletas, hexadecimal o deslizadores: se aplica al fondo al instante.",
-                            )),
+                                "Ingresá el color en hexadecimal, con o sin #, por ejemplo #00B140 o 00B140. Al escribir un color válido, el fondo cambia a Personalizado automáticamente.",
+                            ))
+                            .child(hex_error),
                     )
                     .child(ui::divider())
                     .child(
@@ -1188,46 +1146,6 @@ impl SettingsView {
                             )),
                     )
                     .child(ui::divider())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(ui::label("Tamaño"))
-                                    .child(ui::hint("También con la rueda sobre el avatar.")),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(ui::icon_button("zoom-down", "−").on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                            this.update_state(cx, move |state| {
-                                                state.set_avatar_scale(smaller);
-                                            });
-                                        }),
-                                    ))
-                                    .child(ui::value_badge(format!("{percent} %")))
-                                    .child(ui::icon_button("zoom-up", "+").on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                            this.update_state(cx, move |state| {
-                                                state.set_avatar_scale(bigger);
-                                            });
-                                        }),
-                                    )),
-                            ),
-                    )
                     .child(
                         ui::button("reset-view", "Centrar avatar")
                             .w_full()
@@ -1344,6 +1262,28 @@ fn custom_hex(stage: &StageSettings) -> u32 {
     ((stage.custom_r as u32) << 16) | ((stage.custom_g as u32) << 8) | (stage.custom_b as u32)
 }
 
+/// Acepta `#RRGGBB`, `RRGGBB` o la forma corta `#RGB` / `RGB` y devuelve
+/// el RGB. Devuelve `None` con texto incompleto o con caracteres fuera de
+/// hexadecimal: la interfaz solo aplica el fondo con un color válido.
+fn parse_hex_color(text: &str) -> Option<(u8, u8, u8)> {
+    let trimmed = text.trim();
+    let hex = trimmed.strip_prefix('#').unwrap_or(trimmed).trim();
+    let expanded;
+    let hex = if hex.len() == 3 {
+        expanded = hex.chars().flat_map(|c| [c, c]).collect::<String>();
+        &expanded
+    } else {
+        hex
+    };
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+    Some((r, g, b))
+}
+
 /// Lleva un nivel en dBFS a la escala visible 0..=1.
 fn db_fraction(db: f32) -> f32 {
     ((db.clamp(METER_FLOOR_DB, 0.0) - METER_FLOOR_DB) / -METER_FLOOR_DB).clamp(0.0, 1.0)
@@ -1358,10 +1298,9 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = self.state.read(cx).settings.clone();
         let show_ui = self.show_ui;
-        // Los controles del kit guardan su propio estado: se sincronizan
-        // cuando otro control cambió el ajuste (presets o carga inicial).
-        self.sync_threshold(&settings, &mut *window, cx);
-        self.sync_color(&settings, &mut *window, cx);
+        // El campo hexadecimal guarda su propio estado: se sincroniza
+        // cuando el ajuste cambió por otro camino (carga inicial).
+        self.sync_hex(&settings, &mut *window, cx);
 
         let mut root = div()
             .size_full()

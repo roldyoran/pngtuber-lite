@@ -12,8 +12,8 @@ keywords = ["pngtuber", "vtuber", "overlay", "obs", "gpui"]
 categories = ["multimedia::video", "gui"]
 
 [dependencies]
-# GPUI + plataforma, con la librería de componentes del Kit (Slider,
-# ColorPicker) y sin sus assets. El tema oscuro se activa en `main`. 
+# GPUI + plataforma, con el campo de texto del Kit (Input hexadecimal)
+# y sin sus assets. El tema oscuro se activa en `main`.
 gpui-kit = { version = "0.11.0", default-features = false, features = ["component"] }
 
 # Captura de micrófono (WASAPI en Windows).
