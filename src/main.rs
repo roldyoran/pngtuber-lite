@@ -2,9 +2,8 @@
 
 //! Punto de entrada: arranque y composición, sin lógica.
 //!
-//! El overlay **no** se crea al arrancar: la app abre siempre ajustes con la
-//! previsualización. La ventana transparente nace la primera vez que el usuario
-//! pulsa **Mostrar**.
+//! La app abre siempre la ventana única estilo Veadotube Mini: el escenario
+//! con el avatar es lo que se captura en OBS. No hay overlay separado.
 //!
 //! En release el binario usa el subsistema `windows`: al abrir el `.exe` no
 //! aparece ninguna consola. En debug se conserva para ver los mensajes.
@@ -23,6 +22,6 @@ fn main() {
         let settings = Settings::load(&paths);
 
         let state = cx.new(|cx| AppState::new(cx, paths, settings));
-        let _ = window::open_settings(state, cx);
+        let _ = window::open_main(state, cx);
     });
 }

@@ -25,12 +25,12 @@ pub fn muted_bg() -> Rgba {
     rgba(0x18181bff)
 }
 
-/// Casilla oscura del tablero de transparencia de la preview.
+/// Casilla oscura del tablero de cuadros.
 pub fn checker_dark() -> Rgba {
     rgba(0x0d0d0fff)
 }
 
-/// Casilla clara del tablero de transparencia de la preview.
+/// Casilla clara del tablero de cuadros.
 pub fn checker_light() -> Rgba {
     rgba(0x1c1c20ff)
 }
@@ -165,21 +165,6 @@ pub fn row() -> Div {
         .h(px(52.))
         .px(px(12.))
         .rounded_md()
-}
-
-/// Cabecera de la ventana: marca, título y subtítulo.
-pub fn screen_header() -> Div {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_4()
-        .flex_shrink_0()
-        .h(px(64.))
-        .px(px(24.))
-        .border_b_1()
-        .border_color(border())
 }
 
 pub fn divider() -> Div {
@@ -522,7 +507,145 @@ pub fn status_dot(color: Rgba) -> Div {
     div().w(px(6.)).h(px(6.)).rounded_full().bg(color)
 }
 
+/// Fondo de chroma verde, pensado para `Chroma Key` en OBS.
+pub fn chroma_green() -> Rgba {
+    rgba(0x00b140ff)
+}
+
+/// Fondo de chroma azul, alternativa para ropa o pelo verde.
+pub fn chroma_blue() -> Rgba {
+    rgba(0x0044ffff)
+}
+
+/// Fondo de chroma magenta, alternativa para escenas azules.
+pub fn chroma_magenta() -> Rgba {
+    rgba(0xff2fd6ff)
+}
+
+/// Escenario oscuro neutro para previsualizar sin chroma.
+pub fn stage_dark() -> Rgba {
+    rgba(0x131316ff)
+}
+
+/// Línea de la rejilla del escenario, blanca al 14 %.
+pub fn grid_line() -> Rgba {
+    rgba(0xffffff24)
+}
+
+/// Botón de la barra lateral izquierda (icono + etiqueta).
+///
+/// `glyph` es una letra o símbolo ASCII para no depender de fuentes
+/// de iconos; `active` lo resalta como en Veadotube Mini.
+pub fn rail_button(
+    id: impl Into<ElementId>,
+    glyph: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    active: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(2.))
+        .w(px(56.))
+        .py(px(7.))
+        .rounded_md()
+        .cursor_pointer()
+        .bg(if active {
+            hover_bg()
+        } else {
+            rgba(0x00000000)
+        })
+        .border_1()
+        .border_color(if active {
+            border()
+        } else {
+            rgba(0x00000000)
+        })
+        .hover(|style| style.bg(hover_bg()))
+        .active(|style| style.bg(active_bg()))
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::BOLD)
+                .text_color(if active { fg() } else { muted() })
+                .child(glyph.into()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(if active { fg() } else { faint() })
+                .child(label.into()),
+        )
+}
+
+/// Medidor vertical de nivel con la marca del umbral.
+///
+/// `fill` y `threshold` van en 0..=1; `speaking` cambia el color del relleno.
+pub fn vertical_meter(fill: f32, threshold: f32, speaking: bool) -> Div {
+    let fill = fill.clamp(0., 1.);
+    div()
+        .relative()
+        .w(px(10.))
+        .h_full()
+        .rounded_full()
+        .bg(rgba(0x00000066))
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .right(px(0.))
+                .bottom(px(0.))
+                .h(relative(fill))
+                .bg(if speaking { success() } else { chroma_green() }),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .right(px(0.))
+                .bottom(relative(threshold.clamp(0., 1.)))
+                .h(px(2.))
+                .bg(warning()),
+        )
+}
+
+/// Rejilla del escenario: líneas verticales y horizontales.
+///
+/// `columns` y `rows` son el número de celdas; las líneas se dibujan
+/// encima del fondo sin capturar el ratón del avatar.
+pub fn stage_grid(columns: usize, rows: usize) -> Div {
+    let mut grid = div().absolute().top(px(0.)).left(px(0.)).w_full().h_full();
+    for index in 1..columns {
+        grid = grid.child(
+            div()
+                .absolute()
+                .top(px(0.))
+                .bottom(px(0.))
+                .left(relative(index as f32 / columns as f32))
+                .w(px(1.))
+                .bg(grid_line()),
+        );
+    }
+    for index in 1..rows {
+        grid = grid.child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .right(px(0.))
+                .top(relative(index as f32 / rows as f32))
+                .h(px(1.))
+                .bg(grid_line()),
+        );
+    }
+    grid
+}
+
 /// Bloque de aviso descartable.
+#[allow(dead_code)]
 pub fn notice(message: impl Into<SharedString>, color: Rgba) -> Div {
     div()
         .flex()

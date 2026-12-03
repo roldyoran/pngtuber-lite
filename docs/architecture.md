@@ -4,41 +4,42 @@ Monolito modular por features, con fronteras explícitas entre estado, sistema
 operativo y vista. Es la misma forma de `gentle-shell-gpui`, reducida a lo que
 este producto necesita.
 
+La app es **una sola ventana** estilo Veadotube Mini: escenario central con
+el avatar, barra izquierda de escena y panel derecho de estado, micrófono,
+sensibilidad y escena. Lo que se ve en el escenario es lo que sale en OBS.
+
 ## Componentes
 
 ```mermaid
 flowchart TD
-    Main["main: arranque y composición"] --> Window["window: opciones y apertura"]
+    Main["main: arranque y composición"] --> Window["window: opciones y apertura única"]
     Main --> App["app: AppState global"]
-    Window --> Settings["features/settings: esquema, UI y preview"]
-    Window -->|"al pulsar Mostrar"| Avatar["features/avatar: PNG y overlay"]
+    Window --> Settings["features/settings: esquema y vista única"]
+    Settings --> Stage["escenario: fondo, rejilla y avatar arrastrable"]
 
     App --> Audio["features/audio: hilo dueño, RMS, VAD"]
     App --> Settings
-    Avatar --> State["AppState (observado)"]
-    Settings --> State
-    Avatar --> UI["shared/ui: tokens"]
-    Settings --> UI
-    Settings --> Native["win32: topmost, ocultar/mostrar"]
-    Avatar --> Native2["win32: arrastre y resize"]
+    Settings --> State["AppState (observado)"]
+    Settings --> UI["shared/ui: tokens"]
+    Settings --> Native["win32: topmost e icono"]
 ```
 
 | Pieza | Responsabilidad | No hace |
 | --- | --- | --- |
-| `src/main.rs` | `application().run`, rutas, ajustes y apertura inicial de la ventana de ajustes. Nunca crea el overlay. | lógica de producto |
-| `src/app.rs` | `AppState`: ajustes, boca, estado de audio, handles y flag de aparcado; bomba canal → `notify` | dibujar ni decidir VAD |
-| `src/window.rs` | `WindowOptions` de overlay/ajustes, abrir ajustes, crear el overlay al pulsar **Mostrar**, redimensionar y aparcar/mostrar | controles |
-| `src/win32.rs` | arrastre y redimensionado manuales con `SetWindowPos`, topmost, traer al frente, aparcado fuera de pantalla, `SC_CLOSE` deshabilitado, preparación para OBS (`prepare_capture`: quita `WS_EX_TOOLWINDOW`, quita el borde y las esquinas DWM, oculta el botón de la barra con `ITaskbarList`) e icono de ventana (`set_window_icon` con `WM_SETICON`) | reglas de negocio |
-| `features/avatar` | validar/copiar PNG, decodificar una vez, render del overlay y zonas de resize | conocer el audio |
+| `src/main.rs` | `application().run`, rutas, ajustes y apertura de la ventana única. | lógica de producto |
+| `src/app.rs` | `AppState`: ajustes, boca, estado de audio, handle de la ventana y escena; bomba canal → `notify` | dibujar ni decidir VAD |
+| `src/window.rs` | `WindowOptions` de la ventana única (`PNGTuber Lite`), apertura y "siempre visible" | controles |
+| `src/win32.rs` | `unsafe` aislado: topmost, traer al frente e icono de ventana (`set_window_icon` con `WM_SETICON`) | reglas de negocio |
+| `features/avatar` | validar/copiar PNG y decodificar una vez; las texturas las comparten escenario y miniaturas | conocer el audio ni GPUI |
 | `features/audio` | enumerar dispositivos, hilo dueño, stream cpal, VAD, eventos | tocar GPUI |
-| `features/settings` | esquema v1, rutas de datos, escritura atómica, UI y previsualización lateral | dibujar el overlay real |
+| `features/settings` | esquema v1, rutas de datos, escritura atómica y la vista única (barras + escenario + panel) | abrir más ventanas |
 | `shared/ui` | tokens y piezas visuales | conocer features |
 
 ## Hilos
 
 ```text
 Hilo principal (GPUI)
-  overlay + ajustes
+  ventana única (escenario + barras + panel)
         ▲
         │ async-channel (solo cambios de boca / estado)
         │
@@ -51,7 +52,7 @@ Hilo dueño de audio ── dormido en recv_blocking
         ▼
 Stream WASAPI (cpal) ── callback: RMS → VAD → try_send solo al cambiar
         │
-        └─ AtomicU32 con el último dBFS (solo lo lee la vista de ajustes)
+        └─ AtomicU32 con el último dBFS (solo lo leen los medidores)
 ```
 
 - El callback de captura no asigna, no bloquea y no consulta el reloj.
@@ -60,30 +61,22 @@ Stream WASAPI (cpal) ── callback: RMS → VAD → try_send solo al cambiar
 - En silencio no se notifica a la UI. Hablando hay una notificación por
   transición, no un frame por buffer.
 - Un cambio de boca produce **una** notificación; la vista observa `AppState`.
-- El medidor de nivel no usa el canal: lee un `AtomicU32` cada 45 ms mientras
-  la ventana de ajustes está abierta. El overlay no se redibuja por el nivel.
-- El arrastre y el redimensionado no usan el bucle modal de Windows: una tarea
-  de GPUI lee el cursor cada 16 ms y mueve el `HWND` con `SetWindowPos`. El
-  overlay no se crea al arrancar; `window::show_avatar_overlay` lo abre la
-  primera vez que el usuario pulsa **Mostrar**. El VAD sigue corriendo aunque
-  no exista overlay, porque el audio vive en `AppState`.
-- La previsualización de ajustes escucha el mismo `mouth_open` y comparte las
-  texturas ya decodificadas de `AppState`; no crea una segunda ventana, no
-  duplica el stream y no vuelve a decodificar los PNG.
-- Cada ventana tiene título único (`PNGTuber Lite · avatar` y
-  `PNGTuber Lite · ajustes`) para que OBS las distinga, y ambas reciben el
-  icono con `win32::set_window_icon`. Al crear el overlay se fija el título
-  y el icono, se llama a `win32::prepare_capture` y después se reaplican
-  `set_topmost` y `raise`; el overlay es una ventana normal con barra
-  superior, así que deja botón en la barra de tareas y aparece en Alt+Tab
-  junto a ajustes.
+- Los medidores de nivel no usan el canal: leen un `AtomicU32` cada 45 ms
+  mientras la ventana existe. La boca y las miniaturas comparten las
+  texturas ya decodificadas de `AppState`; no se duplica el stream ni se
+  vuelve a decodificar.
+- El avatar se arrastra dentro del escenario con `on_mouse_down/move/up` de
+  GPUI (sin `SetWindowPos` ni bucle modal): el desplazamiento vive en
+  `StageSettings` y se persiste al soltar el botón, no en cada píxel. La
+  rueda ajusta la escala y persiste por paso, como los steppers.
+- La ventana tiene título único (`PNGTuber Lite`) para distinguirla en OBS
+  y recibe el icono con `win32::set_window_icon`.
 - El icono del `.exe` y sus metadatos son un recurso PE: `build.rs` compila
   `assets/icon.ico` con `winresource` (`rc.exe` del Windows SDK). La versión
-  que muestra la cabecera de ajustes sale de `CARGO_PKG_VERSION`.
-- Cerrar cualquiera de las dos ventanas sale de toda la app:
-  `on_window_should_close` llama a `cx.quit()` en ajustes y en el overlay.
-  El botón **Salir de la app** hace lo mismo; minimizar/maximizar siguen
-  siendo nativos.
+  que muestra la cabecera sale de `CARGO_PKG_VERSION`.
+- Cerrar la ventana sale de toda la app: `on_window_should_close` llama a
+  `cx.quit()`. El botón **Salir de la app** hace lo mismo; minimizar y
+  maximizar siguen siendo nativos.
 
 ## Flujo de datos
 
@@ -93,19 +86,18 @@ flowchart LR
     RMS --> VAD["Vad (ataque 40 ms / cierre 250 ms)"]
     VAD -->|cambio| Chan["async-channel"]
     Chan --> App["AppState.mouth_open"]
-    App -->|notify| Overlay["AvatarView: img(cerrado|abierto)"]
-    App -->|notify| Preview["SettingsView: preview lateral"]
+    App -->|notify| Stage["escenario: img(cerrado|abierto) + medidores"]
+    App -->|notify| Panel["miniaturas + estado HABLANDO/SILENCIO"]
 ```
 
-La posición y el tamaño se leen de `Window::bounds()` después de arrastrar o
-redimensionar y se persisten en `settings.json`. `window::avatar_bounds`
-restaura esos valores la primera vez que se pulsa **Mostrar**.
+La posición del avatar en el escenario (`offset_x/y`) y su escala se
+persisten en `settings.json` dentro de `stage`, junto al fondo y la rejilla.
 
 ## Persistencia
 
 ```text
 %APPDATA%\pngtuber-lite\
-├── settings.json      esquema v1
+├── settings.json      esquema v1 (+ `stage` con valores por defecto)
 └── avatars\
     ├── closed.png
     └── open.png
@@ -128,6 +120,5 @@ restaura esos valores la primera vez que se pulsa **Mostrar**.
 
 GPUI en Windows mantiene un hilo de VSync que invalida las ventanas visibles en
 cada refresco. Eso fija un piso de CPU (~1,2 % de un núcleo medido en el
-proyecto base de 1000×700). Se acepta en el MVP. Si en el futuro se exigiera
-0 %, el overlay migraría a `WS_EX_LAYERED` + `UpdateLayeredWindow` sin tocar
-`vad.rs`, `settings` ni `app.rs`; el resto de la arquitectura ya está separado.
+proyecto base de 1000×700). Se acepta en el MVP. Con una sola ventana el coste
+es el de esa ventana; no hay segunda superficie transparente que invalidar.

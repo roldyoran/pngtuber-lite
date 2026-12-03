@@ -1,7 +1,7 @@
 //! Estado global de la aplicación y bomba de eventos de audio.
 //!
 //! `AppState` es la única fuente de verdad: ajustes persistidos, estado de la
-//! boca y handles de las dos ventanas. Las vistas lo observan y se redibujan
+//! boca y handle de la ventana única. La vista lo observa y se redibuja
 //! solo cuando cambia. El audio corre en su propio hilo y publica eventos por
 //! un canal acotado; aquí se drenan en una tarea de GPUI, sin polling.
 
@@ -13,9 +13,9 @@ use std::sync::Arc;
 use crate::features::audio::devices::DeviceEntry;
 use crate::features::audio::{AudioConfig, AudioEvent, AudioService, AudioStatus};
 use crate::features::avatar::{AvatarSlot, decode_png};
-use crate::features::settings::{Paths, Settings};
+use crate::features::settings::{Paths, Settings, StageBackground};
 
-/// Estado compartido por la ventana del avatar y la de ajustes.
+/// Estado compartido por la ventana única y su escenario.
 pub struct AppState {
     pub settings: Settings,
     pub paths: Paths,
@@ -26,14 +26,11 @@ pub struct AppState {
     pub devices: Vec<DeviceEntry>,
     pub devices_error: Option<String>,
     pub storage_error: Option<String>,
-    /// PNG ya decodificados. Los comparten el overlay y la preview: una sola
-    /// textura en memoria para cada estado.
+    /// PNG ya decodificados. Los comparte el escenario y las miniaturas de
+    /// estado: se decodifican una sola vez.
     pub avatar_closed: Option<Arc<Image>>,
     pub avatar_open: Option<Arc<Image>>,
-    pub settings_window: Option<AnyWindowHandle>,
-    pub avatar_window: Option<AnyWindowHandle>,
-    /// El overlay existe pero está aparcado fuera del escritorio.
-    pub avatar_parked: bool,
+    pub main_window: Option<AnyWindowHandle>,
     #[allow(dead_code)]
     pump: Task<()>,
 }
@@ -59,9 +56,7 @@ impl AppState {
             storage_error: None,
             avatar_closed: None,
             avatar_open: None,
-            settings_window: None,
-            avatar_window: None,
-            avatar_parked: false,
+            main_window: None,
             pump,
         };
         state.apply_audio();
@@ -158,23 +153,48 @@ impl AppState {
         self.persist();
     }
 
-    /// Cambia el ancho sin tocar el alto.
-    pub fn set_width(&mut self, width: f32) {
-        let width = width.clamp(120.0, 1200.0);
-        if self.settings.window.width.to_bits() == width.to_bits() {
+    pub fn set_stage_background(&mut self, background: StageBackground) {
+        if self.settings.stage.background == background {
             return;
         }
-        self.settings.window.width = width;
+        self.settings.stage.background = background;
         self.persist();
     }
 
-    /// Cambia el alto sin tocar el ancho.
-    pub fn set_height(&mut self, height: f32) {
-        let height = height.clamp(120.0, 900.0);
-        if self.settings.window.height.to_bits() == height.to_bits() {
+    pub fn cycle_stage_background(&mut self) {
+        let next = self.settings.stage.background.next();
+        self.settings.stage.background = next;
+        self.persist();
+    }
+
+    pub fn set_show_grid(&mut self, show_grid: bool) {
+        if self.settings.stage.show_grid == show_grid {
             return;
         }
-        self.settings.window.height = height;
+        self.settings.stage.show_grid = show_grid;
+        self.persist();
+    }
+
+    /// Mueve el avatar mientras se arrastra. No persiste en cada píxel:
+    /// la vista guarda al soltar el botón.
+    pub fn move_avatar_live(&mut self, dx: f32, dy: f32) {
+        if !dx.is_finite() || !dy.is_finite() {
+            return;
+        }
+        self.settings.stage.offset_x = (self.settings.stage.offset_x + dx).clamp(-1600.0, 1600.0);
+        self.settings.stage.offset_y = (self.settings.stage.offset_y + dy).clamp(-1600.0, 1600.0);
+    }
+
+    pub fn set_avatar_scale(&mut self, scale: f32) {
+        let scale = if scale.is_finite() {
+            scale.clamp(0.2, 4.0)
+        } else {
+            1.0
+        };
+        if (self.settings.stage.scale - scale).abs() < f32::EPSILON {
+            return;
+        }
+        self.settings.stage.scale = scale;
         self.persist();
     }
 
@@ -194,19 +214,17 @@ impl AppState {
         }
     }
 
-    /// Guarda la posición y el tamaño reales que dejó el arrastre.
-    pub fn set_bounds(&mut self, x: f32, y: f32, width: f32, height: f32) {
-        let unchanged = self.settings.window.x.is_some_and(|v| (v - x).abs() < 0.5)
-            && self.settings.window.y.is_some_and(|v| (v - y).abs() < 0.5)
-            && (self.settings.window.width - width).abs() < 0.5
-            && (self.settings.window.height - height).abs() < 0.5;
-        if unchanged {
+    /// Centra el avatar y restaura su tamaño base.
+    pub fn reset_avatar_view(&mut self) {
+        let centered = self.settings.stage.offset_x.abs() < 0.5
+            && self.settings.stage.offset_y.abs() < 0.5
+            && (self.settings.stage.scale - 1.0).abs() < f32::EPSILON;
+        if centered {
             return;
         }
-        self.settings.window.x = Some(x);
-        self.settings.window.y = Some(y);
-        self.settings.window.width = width;
-        self.settings.window.height = height;
+        self.settings.stage.offset_x = 0.0;
+        self.settings.stage.offset_y = 0.0;
+        self.settings.stage.scale = 1.0;
         self.persist();
     }
 

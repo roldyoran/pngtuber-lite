@@ -17,19 +17,16 @@ use serde::{Deserialize, Serialize};
 /// Versión del esquema de `settings.json`. Solo existe la 1.
 pub const SCHEMA_VERSION: u32 = 1;
 
-const DEFAULT_SIZE: f32 = 320.0;
-const MIN_SIZE: f32 = 120.0;
-/// Límites de cordura al cargar: el overlay puede ocupar varios monitores
-/// después de redimensionarlo a mano, así que no se recorta a 1200×900.
-const MAX_WIDTH: f32 = 8192.0;
-const MAX_HEIGHT: f32 = 8192.0;
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub schema_version: u32,
     pub audio: AudioSettings,
     pub avatar: AvatarSettings,
     pub window: WindowSettings,
+    /// Escena de la ventana única (estilo Veadotube Mini). Los archivos
+    /// viejos no la traen: `default` la rellena sin migraciones.
+    #[serde(default)]
+    pub stage: StageSettings,
 }
 
 impl Default for Settings {
@@ -39,6 +36,7 @@ impl Default for Settings {
             audio: AudioSettings::default(),
             avatar: AvatarSettings::default(),
             window: WindowSettings::default(),
+            stage: StageSettings::default(),
         }
     }
 }
@@ -71,20 +69,79 @@ pub struct AvatarSettings {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WindowSettings {
-    pub x: Option<f32>,
-    pub y: Option<f32>,
-    pub width: f32,
-    pub height: f32,
     pub always_on_top: bool,
+}
+
+/// Fondo del escenario central. Verde y azul están pensados para
+/// `Chroma Key` en OBS; cuadros y oscuro son solo previsualización.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StageBackground {
+    #[default]
+    Green,
+    Blue,
+    Magenta,
+    Dark,
+    Checker,
+}
+
+impl StageBackground {
+    pub const ALL: [Self; 5] = [
+        Self::Green,
+        Self::Blue,
+        Self::Magenta,
+        Self::Dark,
+        Self::Checker,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Green => "Verde",
+            Self::Blue => "Azul",
+            Self::Magenta => "Magenta",
+            Self::Dark => "Oscuro",
+            Self::Checker => "Cuadros",
+        }
+    }
+
+    /// Avanza al siguiente fondo (botón de la barra izquierda).
+    pub fn next(self) -> Self {
+        match self {
+            Self::Green => Self::Blue,
+            Self::Blue => Self::Magenta,
+            Self::Magenta => Self::Dark,
+            Self::Dark => Self::Checker,
+            Self::Checker => Self::Green,
+        }
+    }
+}
+
+/// Estado del escenario: fondo, rejilla y encuadre del avatar.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StageSettings {
+    pub background: StageBackground,
+    pub show_grid: bool,
+    /// Desplazamiento del avatar desde el centro, en píxeles lógicos.
+    pub offset_x: f32,
+    pub offset_y: f32,
+    /// Escala del avatar. 1.0 = 320 px de base.
+    pub scale: f32,
+}
+
+impl Default for StageSettings {
+    fn default() -> Self {
+        Self {
+            background: StageBackground::Green,
+            show_grid: true,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+        }
+    }
 }
 
 impl Default for WindowSettings {
     fn default() -> Self {
         Self {
-            x: None,
-            y: None,
-            width: DEFAULT_SIZE,
-            height: DEFAULT_SIZE,
             always_on_top: true,
         }
     }
@@ -117,25 +174,22 @@ impl Settings {
         Ok(())
     }
 
-    /// Corrige valores fuera de rango para que la ventana siempre sea válida.
+    /// Corrige valores fuera de rango para que la escena siempre sea válida.
     fn sanitize(&mut self) {
         self.audio.sensitivity = self.audio.sensitivity.min(100);
 
-        if !self.window.width.is_finite() {
-            self.window.width = DEFAULT_SIZE;
+        if !self.stage.offset_x.is_finite() {
+            self.stage.offset_x = 0.0;
         }
-        if !self.window.height.is_finite() {
-            self.window.height = DEFAULT_SIZE;
+        if !self.stage.offset_y.is_finite() {
+            self.stage.offset_y = 0.0;
         }
-        self.window.width = self.window.width.clamp(MIN_SIZE, MAX_WIDTH);
-        self.window.height = self.window.height.clamp(MIN_SIZE, MAX_HEIGHT);
-
-        if self.window.x.is_some_and(|x| !x.is_finite()) {
-            self.window.x = None;
+        self.stage.offset_x = self.stage.offset_x.clamp(-1600.0, 1600.0);
+        self.stage.offset_y = self.stage.offset_y.clamp(-1600.0, 1600.0);
+        if !self.stage.scale.is_finite() {
+            self.stage.scale = 1.0;
         }
-        if self.window.y.is_some_and(|y| !y.is_finite()) {
-            self.window.y = None;
-        }
+        self.stage.scale = self.stage.scale.clamp(0.2, 4.0);
     }
 }
 

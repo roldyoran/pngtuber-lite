@@ -1,9 +1,15 @@
-//! Ventana de ajustes: avatar, micrófono, nivel de audio y ventana.
+//! Ventana única estilo Veadotube Mini: escenario + barras laterales.
 //!
-//! La composición sigue a `gentle-shell-gpui`: cabecera fija, cuerpo con
-//! scroll y pie fijo. Sin botón "Guardar": cada control confirma su cambio, lo
-//! persiste y avisa al resto de la aplicación. Todos los controles son piezas
-//! de `shared::ui`; no hay componentes de terceros.
+//! Todo ocurre en una sola pantalla: a la izquierda la barra de escena
+//! (micrófono, rejilla, fondo, encuadre y ayuda), en el centro el escenario
+//! con el avatar —lo que se ve es lo que sale en OBS— y a la derecha el
+//! panel de estado, micrófono, sensibilidad y escena. Sin overlay separado,
+//! sin mostrar/ocultar: el avatar se arrastra directo en el escenario y la
+//! rueda ajusta su tamaño.
+//!
+//! Sin botón "Guardar": cada control confirma su cambio, lo persiste y avisa
+//! al resto de la aplicación. Todos los controles son piezas de
+//! `shared::ui`; no hay componentes de terceros.
 
 use std::time::Duration;
 
@@ -14,42 +20,28 @@ use crate::features::audio::AudioStatus;
 use crate::features::audio::Vad;
 use crate::features::audio::devices::DeviceEntry;
 use crate::features::avatar::{self, AvatarSlot};
-use crate::features::settings::Settings;
+use crate::features::settings::{Settings, StageBackground};
 use crate::shared::ui;
-use crate::window;
 
 const MAX_DEVICE_ROWS: usize = 4;
 /// Escala visible del medidor, en dBFS.
 const METER_FLOOR_DB: f32 = -60.0;
-/// Refresco del medidor mientras la ventana de ajustes existe.
+/// Refresco de los medidores mientras la ventana existe.
 const METER_FRAME: Duration = Duration::from_millis(45);
 /// Pausa del ticker cuando el audio no está capturando.
 const METER_IDLE_FRAME: Duration = Duration::from_millis(500);
-
-/// Eje que modifica un stepper de tamaño.
-#[derive(Clone, Copy)]
-enum SizeAxis {
-    Width,
-    Height,
-}
-
-/// Datos de un stepper de tamaño independiente.
-struct SizeSpec {
-    title: &'static str,
-    description: &'static str,
-    value: f32,
-    down_id: &'static str,
-    up_id: &'static str,
-    down: f32,
-    up: f32,
-    axis: SizeAxis,
-}
+/// Tamaño base del avatar a escala 1.0, en píxeles lógicos.
+const AVATAR_BASE: f32 = 320.0;
 
 pub struct SettingsView {
     state: Entity<AppState>,
-    body_scroll: ScrollHandle,
+    right_scroll: ScrollHandle,
     /// Nivel suavizado que se dibuja; el audio solo guarda el instantáneo.
     display_db: f32,
+    /// Arrastre del avatar en curso: última posición del cursor.
+    avatar_drag: Option<Point<Pixels>>,
+    /// Muestra la ayuda de OBS sobre el escenario.
+    show_help: bool,
     #[allow(dead_code)]
     observed: Subscription,
     #[allow(dead_code)]
@@ -99,14 +91,16 @@ impl SettingsView {
 
         Self {
             state,
-            body_scroll: ScrollHandle::new(),
+            right_scroll: ScrollHandle::new(),
             display_db: METER_FLOOR_DB,
+            avatar_drag: None,
+            show_help: false,
             observed,
             ticker,
         }
     }
 
-    /// Suaviza la caída del medidor; las subidas se ven al instante.
+    /// Suaviza la caída de los medidores; las subidas se ven al instante.
     /// Devuelve `true` solo cuando el valor dibujado cambió lo suficiente.
     fn push_level(&mut self, instant: f32) -> bool {
         let instant = if instant.is_finite() {
@@ -156,18 +150,8 @@ impl SettingsView {
         }
     }
 
-    fn apply_width(&self, width: f32, cx: &mut Context<Self>) {
-        self.update_state(cx, move |state| state.set_width(width));
-        window::resize_avatar(&self.state, cx);
-    }
-
-    fn apply_height(&self, height: f32, cx: &mut Context<Self>) {
-        self.update_state(cx, move |state| state.set_height(height));
-        window::resize_avatar(&self.state, cx);
-    }
-
     fn apply_topmost(&self, topmost: bool, cx: &mut Context<Self>) {
-        let handle = self.state.read(cx).avatar_window;
+        let handle = self.state.read(cx).main_window;
         if let Some(handle) = handle {
             let _ = handle.update(cx, |_, window, _| {
                 crate::win32::set_topmost(window, topmost);
@@ -175,63 +159,164 @@ impl SettingsView {
         }
     }
 
-    fn header(&self) -> Div {
-        ui::screen_header().child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(32.))
-                        .h(px(32.))
-                        .rounded_md()
-                        .bg(ui::primary())
-                        .text_sm()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(ui::primary_fg())
-                        .child("P"),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
+    fn header(&self, mouth_open: bool, status: &AudioStatus) -> Div {
+        let (state_text, state_color) = match status {
+            AudioStatus::Running(_) if mouth_open => ("HABLANDO", ui::success()),
+            AudioStatus::Running(_) => ("SILENCIO", ui::faint()),
+            AudioStatus::Starting => ("CONECTANDO", ui::warning()),
+            AudioStatus::Error(_) => ("ERROR", ui::danger()),
+            AudioStatus::Stopped => ("APAGADO", ui::faint()),
+        };
+
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .flex_shrink_0()
+            .h(px(56.))
+            .px(px(12.))
+            .border_b_1()
+            .border_color(ui::border())
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(32.))
+                            .h(px(32.))
+                            .rounded_md()
+                            .bg(ui::primary())
+                            .text_sm()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(ui::primary_fg())
+                            .child("P"),
+                    )
+                    .child(
+                        div().flex().flex_col().gap(px(1.)).child(
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(ui::fg())
                                 .child("PNGTuber Lite"),
-                        )
-                        .child(ui::hint(concat!(
-                            "Overlay transparente · detección por RMS · v",
-                            env!("CARGO_PKG_VERSION")
-                        ))),
-                ),
-        )
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(ui::chip("estado #1", ui::muted()))
+                    .child(ui::chip(state_text, state_color)),
+            )
     }
 
-    /// Panel lateral: tablero de transparencia, estado de boca y acciones.
-    fn preview_panel(&self, cx: &mut Context<Self>) -> Div {
-        let (settings, mouth_open, status, overlay_exists, parked, closed, open) = {
+    fn left_rail(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let mic_on = settings.audio.enabled;
+        let grid_on = settings.stage.show_grid;
+
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .flex_shrink_0()
+            .w(px(64.))
+            .py(px(10.))
+            .border_r_1()
+            .border_color(ui::border())
+            .child(ui::rail_button("rail-mic", "M", "MIC", mic_on).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    let next = !this.state.read(cx).settings.audio.enabled;
+                    this.update_state(cx, move |state| {
+                        state.set_audio_enabled(next);
+                    });
+                }),
+            ))
+            .child(ui::rail_button("rail-grid", "#", "REJILLA", grid_on).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    let next = !this.state.read(cx).settings.stage.show_grid;
+                    this.update_state(cx, move |state| state.set_show_grid(next));
+                }),
+            ))
+            .child(
+                ui::rail_button(
+                    "rail-bg",
+                    "B",
+                    settings.stage.background.title(),
+                    true,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.update_state(cx, |state| state.cycle_stage_background());
+                    }),
+                ),
+            )
+            .child(ui::rail_button("rail-fit", "C", "CENTRAR", false).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.update_state(cx, |state| state.reset_avatar_view());
+                }),
+            ))
+            .child(
+                ui::rail_button("rail-help", "?", "AYUDA", self.show_help).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.show_help = !this.show_help;
+                        cx.notify();
+                    }),
+                ),
+            )
+    }
+
+    fn stage_background_color(background: StageBackground) -> Rgba {
+        match background {
+            StageBackground::Green => ui::chroma_green(),
+            StageBackground::Blue => ui::chroma_blue(),
+            StageBackground::Magenta => ui::chroma_magenta(),
+            StageBackground::Dark => ui::stage_dark(),
+            StageBackground::Checker => ui::stage_dark(),
+        }
+    }
+
+    /// Escenario central: fondo chroma, rejilla, avatar arrastrable,
+    /// medidor vertical, barra de nivel y ayuda de OBS.
+    fn stage(&self, cx: &mut Context<Self>) -> Div {
+        let (settings, mouth_open, status, closed, open) = {
             let state = self.state.read(cx);
             (
                 state.settings.clone(),
                 state.mouth_open,
                 state.audio_status.clone(),
-                state.avatar_window.is_some(),
-                state.avatar_parked,
                 state.avatar_closed.clone(),
                 state.avatar_open.clone(),
             )
         };
-        let ready = closed.is_some() || open.is_some();
         let image = if mouth_open { open } else { closed };
+        let running = matches!(status, AudioStatus::Running(_));
+        let level = if running {
+            db_fraction(self.display_db)
+        } else {
+            0.0
+        };
+        let threshold_fraction = db_fraction(Vad::threshold_db(settings.audio.sensitivity));
+        let db_text = if running {
+            format_db(self.display_db)
+        } else {
+            "—".to_string()
+        };
         let (state_text, state_color) = match &status {
             AudioStatus::Running(_) if mouth_open => ("HABLANDO", ui::success()),
             AudioStatus::Running(_) => ("SILENCIO", ui::faint()),
@@ -240,16 +325,26 @@ impl SettingsView {
             AudioStatus::Stopped => ("APAGADO", ui::faint()),
         };
 
+        let side = (AVATAR_BASE * settings.stage.scale).round().max(48.0);
+        let offset_x = settings.stage.offset_x;
+        let offset_y = settings.stage.offset_y;
+
         let mut stage = div()
             .relative()
-            .w_full()
-            .h(px(248.))
-            .rounded_md()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .overflow_hidden()
-            .border_1()
-            .border_color(ui::border())
-            .child(ui::checkerboard(8, 8));
+            .bg(Self::stage_background_color(settings.stage.background));
 
+        if settings.stage.background == StageBackground::Checker {
+            stage = stage.child(ui::checkerboard(14, 9));
+        }
+        if settings.stage.show_grid {
+            stage = stage.child(ui::stage_grid(12, 8));
+        }
+
+        // Avatar centrado con su desplazamiento; al final para quedar encima.
         let mut center = div()
             .absolute()
             .top(px(0.))
@@ -259,122 +354,263 @@ impl SettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .p(px(14.));
+            .on_mouse_move(cx.listener(
+                |this, event: &MouseMoveEvent, _, cx| {
+                    let Some(last) = this.avatar_drag else {
+                        return;
+                    };
+                    if event.pressed_button != Some(MouseButton::Left) {
+                        return;
+                    }
+                    let dx = f32::from(event.position.x) - f32::from(last.x);
+                    let dy = f32::from(event.position.y) - f32::from(last.y);
+                    if dx == 0.0 && dy == 0.0 {
+                        return;
+                    }
+                    this.avatar_drag = Some(event.position);
+                    this.state.update(cx, |state, cx| {
+                        state.move_avatar_live(dx, dy);
+                        cx.notify();
+                    });
+                },
+            ))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    if this.avatar_drag.take().is_some() {
+                        this.state.update(cx, |state, _| state.persist());
+                    }
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    if this.avatar_drag.take().is_some() {
+                        this.state.update(cx, |state, _| state.persist());
+                    }
+                }),
+            )
+            .on_scroll_wheel(cx.listener(
+                |this, event: &ScrollWheelEvent, _, cx| {
+                    let delta = match event.delta {
+                        ScrollDelta::Pixels(point) => f32::from(point.y),
+                        ScrollDelta::Lines(point) => point.y * 30.0,
+                    };
+                    if delta == 0.0 {
+                        return;
+                    }
+                    let scale = this.state.read(cx).settings.stage.scale;
+                    let next = (scale * (1.0 + delta * 0.001)).clamp(0.2, 4.0);
+                    this.update_state(cx, move |state| state.set_avatar_scale(next));
+                },
+            ));
+
+        let mut avatar = div()
+            .relative()
+            .left(px(offset_x))
+            .top(px(offset_y))
+            .cursor_move()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, _| {
+                    this.avatar_drag = Some(event.position);
+                }),
+            );
         if let Some(image) = image {
-            center = center.child(img(image).w_full().h_full().object_fit(ObjectFit::Contain));
+            avatar = avatar.child(
+                img(image)
+                    .w(px(side))
+                    .h(px(side))
+                    .object_fit(ObjectFit::Contain),
+            );
         } else {
-            center = center.child(
+            avatar = avatar.child(
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
                     .gap_2()
-                    .w_full()
+                    .p(px(24.))
+                    .rounded_lg()
+                    .bg(rgba(0x00000088))
                     .child(ui::section_label("sin PNG"))
                     .child(
                         div()
-                            .w_full()
+                            .text_xs()
+                            .text_center()
+                            .text_color(ui::fg())
+                            .child("Importá boca cerrada y abierta en Estado #1 →"),
+                    )
+                    .child(
+                        div()
                             .text_xs()
                             .text_center()
                             .text_color(ui::faint())
-                            .child("Elegí los dos PNG en la sección Avatar."),
+                            .child("Arrastrá aquí para mover · rueda para el tamaño"),
                     ),
             );
         }
+        center = center.child(avatar);
         stage = stage.child(center);
 
-        let mut actions = div().flex().flex_col().gap_2().w_full();
-        if overlay_exists {
-            actions = actions.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        ui::button("preview-hide", "Ocultar")
-                            .flex_1()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                    window::park_avatar(&this.state, cx);
-                                }),
-                            ),
-                    )
-                    .child(
-                        ui::primary_button("preview-show", "Mostrar")
-                            .flex_1()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                    window::show_avatar(&this.state, cx);
-                                }),
-                            ),
-                    ),
-            );
-        } else if ready {
-            actions = actions.child(
-                ui::primary_button("preview-show", "Mostrar overlay")
-                    .w_full()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            window::show_avatar_overlay(&this.state, cx);
-                        }),
-                    ),
-            );
-        } else {
-            actions = actions
-                .child(ui::disabled_button("preview-show", "Mostrar overlay").w_full())
-                .child(ui::hint("Elegí al menos un PNG para habilitarlo."));
+        // Medidor vertical a la izquierda, como en Veadotube Mini.
+        stage = stage.child(
+            div()
+                .absolute()
+                .left(px(12.))
+                .top(px(56.))
+                .bottom(px(64.))
+                .w(px(10.))
+                .child(ui::vertical_meter(level, threshold_fraction, mouth_open)),
+        );
+
+        // Barra inferior de nivel sobre el escenario.
+        stage = stage.child(
+            div()
+                .absolute()
+                .left(px(32.))
+                .right(px(12.))
+                .bottom(px(12.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .px(px(12.))
+                .py(px(8.))
+                .rounded_md()
+                .bg(rgba(0x00000088))
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ui::fg())
+                        .child(db_text),
+                )
+                .child(div().flex_1().child(ui::meter(
+                    level,
+                    threshold_fraction,
+                    mouth_open,
+                )))
+                .child(ui::chip(state_text, state_color)),
+        );
+
+        if self.show_help {
+            stage = stage.child(self.obs_help(cx));
         }
+        stage
+    }
 
-        let status_hint = if !overlay_exists {
-            "Todavía no está en pantalla: nada tapa tus ventanas."
-        } else if parked {
-            "Oculto fuera del escritorio; OBS lo sigue capturando."
-        } else {
-            "En pantalla. Clic derecho sobre el avatar para volver aquí."
-        };
-
-        ui::card()
-            .w(px(300.))
-            .flex_shrink_0()
+    fn obs_help(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .w_full()
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x000000aa))
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .px(px(14.))
-                    .py(px(12.))
-                    .child(ui::label("Vista previa"))
-                    .child(ui::chip(state_text, state_color)),
-            )
-            .child(div().px(px(14.)).child(stage))
-            .child(ui::divider())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .p(px(14.))
-                    .child(ui::hint(status_hint))
-                    .child(actions)
+                ui::card()
+                    .w(px(340.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .px(px(16.))
+                            .py(px(12.))
+                            .child(ui::label("Capturar en OBS"))
+                            .child(ui::icon_button("help-close", "×").on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                    this.show_help = false;
+                                    cx.notify();
+                                }),
+                            )),
+                    )
                     .child(ui::divider())
-                    .child(ui::hint(format!(
-                        "{} × {} px · arrastrá los bordes del avatar para cambiar el tamaño.",
-                        settings.window.width.round() as i32,
-                        settings.window.height.round() as i32,
-                    ))),
+                    .child(
+                        ui::card_body()
+                            .gap_2()
+                            .child(ui::hint("1 · Fuente → Captura de ventana."))
+                            .child(ui::hint("2 · Ventana: PNGTuber Lite."))
+                            .child(ui::hint("3 · Método: Windows 10 (1903+) (WGC)."))
+                            .child(ui::hint(
+                                "4 · Con fondo verde, azul o magenta agregá el filtro Chroma Key.",
+                            ))
+                            .child(ui::hint(
+                                "Lo que ves en el escenario es lo que sale: arrastrá el avatar y usá la rueda para el tamaño.",
+                            )),
+                    ),
             )
     }
 
-    fn avatar_section(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+    fn right_panel(&self, cx: &mut Context<Self>) -> Div {
+        let (settings, mouth_open, status, audio_error, devices, devices_error, storage_error) = {
+            let state = self.state.read(cx);
+            (
+                state.settings.clone(),
+                state.mouth_open,
+                state.audio_status.clone(),
+                state.audio_error.clone(),
+                state.devices.clone(),
+                state.devices_error.clone(),
+                state.storage_error.clone(),
+            )
+        };
+
+        let mut sections = div()
+            .flex()
+            .flex_col()
+            .gap_6()
+            .w_full()
+            .p(px(16.))
+            .child(self.state_section(&settings, cx))
+            .child(Self::audio_section(
+                &settings,
+                &devices,
+                devices_error.as_deref(),
+                &status,
+                audio_error.as_deref(),
+                cx,
+            ))
+            .child(self.sensitivity_section(&settings, &status, mouth_open, cx))
+            .child(self.scene_section(&settings, cx));
+        if let Some(message) = storage_error {
+            sections = sections.child(
+                div()
+                    .text_xs()
+                    .text_color(ui::danger())
+                    .child(message),
+            );
+        }
+
+        div()
+            .id("right-panel")
+            .flex_shrink_0()
+            .w(px(304.))
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.right_scroll)
+            .border_l_1()
+            .border_color(ui::border())
+            .child(sections)
+    }
+
+    /// Estado #1: las dos imágenes que se alternan al hablar, con miniatura.
+    fn state_section(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let (closed_thumb, open_thumb) = {
+            let state = self.state.read(cx);
+            (state.avatar_closed.clone(), state.avatar_open.clone())
+        };
+
         ui::section(
-            "Avatar",
-            "Los dos estados PNG que se alternan cuando hablas.",
+            "Estado #1",
+            "Boca cerrada y abierta. Clic en Elegir para cambiar cada PNG.",
         )
         .child(
             ui::card()
@@ -382,18 +618,50 @@ impl SettingsView {
                 .child(Self::avatar_row(
                     AvatarSlot::Closed,
                     settings.avatar.closed.as_deref(),
+                    closed_thumb,
                     cx,
                 ))
                 .child(ui::divider())
                 .child(Self::avatar_row(
                     AvatarSlot::Open,
                     settings.avatar.open.as_deref(),
+                    open_thumb,
                     cx,
                 )),
         )
     }
 
-    fn avatar_row(slot: AvatarSlot, current: Option<&str>, cx: &mut Context<Self>) -> Div {
+    fn avatar_thumb(image: Option<std::sync::Arc<Image>>) -> Div {
+        let mut box_ = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(40.))
+            .h(px(40.))
+            .rounded_md()
+            .bg(ui::muted_bg())
+            .border_1()
+            .border_color(ui::border())
+            .overflow_hidden();
+        if let Some(image) = image {
+            box_ = box_.child(
+                img(image)
+                    .w(px(36.))
+                    .h(px(36.))
+                    .object_fit(ObjectFit::Contain),
+            );
+        } else {
+            box_ = box_.child(div().text_xs().text_color(ui::faint()).child("PNG"));
+        }
+        box_
+    }
+
+    fn avatar_row(
+        slot: AvatarSlot,
+        current: Option<&str>,
+        thumb: Option<std::sync::Arc<Image>>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let file = current
             .map(|path| path.rsplit('/').next().unwrap_or(path).to_string())
             .unwrap_or_else(|| "Sin imagen".to_string());
@@ -411,21 +679,7 @@ impl SettingsView {
                     .gap_3()
                     .flex_1()
                     .min_w_0()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .w(px(36.))
-                            .h(px(36.))
-                            .rounded_md()
-                            .bg(ui::muted_bg())
-                            .border_1()
-                            .border_color(ui::border())
-                            .text_xs()
-                            .text_color(ui::faint())
-                            .child("PNG"),
-                    )
+                    .child(Self::avatar_thumb(thumb))
                     .child(
                         div()
                             .flex()
@@ -512,7 +766,7 @@ impl SettingsView {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(ui::label("Detección de voz"))
+                            .child(ui::label("Micrófono"))
                             .child(ui::hint("Abre la boca cuando superas el umbral.")),
                     )
                     .child(ui::switch("audio-enabled", enabled).on_mouse_down(
@@ -589,7 +843,7 @@ impl SettingsView {
             );
         }
 
-        card
+        ui::section("Micrófono", "Entrada de voz y dispositivo.").child(card)
     }
 
     fn device_row(
@@ -632,7 +886,7 @@ impl SettingsView {
             )
     }
 
-    fn audio_level_section(
+    fn sensitivity_section(
         &self,
         settings: &Settings,
         status: &AudioStatus,
@@ -677,7 +931,7 @@ impl SettingsView {
         }
 
         ui::section(
-            "Nivel de audio",
+            "Sensibilidad",
             "El umbral marca el punto exacto en que se abre la boca.",
         )
         .child(
@@ -692,33 +946,16 @@ impl SettingsView {
                             .gap_3()
                             .child(
                                 div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(ui::label("Nivel del micrófono"))
-                                    .child(ui::hint(
-                                        "Se actualiza en vivo mientras esta ventana está abierta.",
-                                    )),
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(if mouth_open {
+                                        ui::success()
+                                    } else {
+                                        ui::fg()
+                                    })
+                                    .child(db_text),
                             )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .items_end()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_lg()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(if mouth_open {
-                                                ui::success()
-                                            } else {
-                                                ui::fg()
-                                            })
-                                            .child(db_text),
-                                    )
-                                    .child(ui::chip(state_text, state_color)),
-                            ),
+                            .child(ui::chip(state_text, state_color)),
                     )
                     .child(ui::meter(level, threshold_fraction, mouth_open))
                     .child(
@@ -749,180 +986,197 @@ impl SettingsView {
                     .child(
                         div()
                             .flex()
-                            .flex_col()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
                             .gap_3()
                             .child(
                                 div()
                                     .flex()
                                     .flex_row()
                                     .items_center()
-                                    .justify_between()
-                                    .gap_3()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_1()
-                                            .child(ui::label("Sensibilidad"))
-                                            .child(ui::hint(
-                                                "Baja si la boca se abre sola; sube si no reacciona.",
-                                            )),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(ui::icon_button("sensitivity-down", "−").on_mouse_down(
-                                                MouseButton::Left,
-                                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                                    this.update_state(cx, move |state| {
-                                                        state.set_sensitivity(lower);
-                                                    });
-                                                }),
-                                            ))
-                                            .child(ui::value_badge(format!("{value} / 100")))
-                                            .child(ui::icon_button("sensitivity-up", "+").on_mouse_down(
-                                                MouseButton::Left,
-                                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                                    this.update_state(cx, move |state| {
-                                                        state.set_sensitivity(higher);
-                                                    });
-                                                }),
-                                            )),
-                                    ),
+                                    .gap_2()
+                                    .child(ui::icon_button("sensitivity-down", "−").on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                            this.update_state(cx, move |state| {
+                                                state.set_sensitivity(lower);
+                                            });
+                                        }),
+                                    ))
+                                    .child(ui::value_badge(format!("{value} / 100")))
+                                    .child(ui::icon_button("sensitivity-up", "+").on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                            this.update_state(cx, move |state| {
+                                                state.set_sensitivity(higher);
+                                            });
+                                        }),
+                                    )),
                             )
-                            .child(presets),
-                    ),
+                            .child(
+                                ui::ghost_button("sensitivity-help", "Ayuda OBS").on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                        this.show_help = !this.show_help;
+                                        cx.notify();
+                                    }),
+                                ),
+                            ),
+                    )
+                    .child(presets)
+                    .child(ui::hint(
+                        "Hablá y mirá el escenario: la barra lateral se llena en verde y la boca se abre al pasar el umbral.",
+                    )),
             ),
         )
     }
 
-    fn size_stepper(spec: SizeSpec, cx: &mut Context<Self>) -> Div {
-        let SizeSpec {
-            title,
-            description,
-            value,
-            down_id,
-            up_id,
-            down,
-            up,
-            axis,
-        } = spec;
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(ui::label(title))
-                    .child(ui::hint(description)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(ui::icon_button(down_id, "−").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| match axis {
-                            SizeAxis::Width => this.apply_width(down, cx),
-                            SizeAxis::Height => this.apply_height(down, cx),
-                        }),
-                    ))
-                    .child(ui::value_badge(format!("{} px", value.round() as i32)))
-                    .child(ui::icon_button(up_id, "+").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| match axis {
-                            SizeAxis::Width => this.apply_width(up, cx),
-                            SizeAxis::Height => this.apply_height(up, cx),
-                        }),
-                    )),
-            )
-    }
-
-    fn window_section(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
-        let width = settings.window.width;
-        let height = settings.window.height;
-        let narrower = (width - 40.0).max(120.0);
-        let wider = (width + 40.0).min(1200.0);
-        let shorter = (height - 40.0).max(120.0);
-        let taller = (height + 40.0).min(900.0);
+    fn scene_section(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let background = settings.stage.background;
+        let show_grid = settings.stage.show_grid;
         let topmost = settings.window.always_on_top;
+        let percent = (settings.stage.scale * 100.0).round() as i32;
+        let smaller = (settings.stage.scale - 0.1).clamp(0.2, 4.0);
+        let bigger = (settings.stage.scale + 0.1).clamp(0.2, 4.0);
 
-        ui::section("Ventana", "Tamaño libre y visibilidad para OBS.").child(
+        let mut chromas = ui::segmented();
+        for option in [
+            StageBackground::Green,
+            StageBackground::Blue,
+            StageBackground::Magenta,
+        ] {
+            chromas = chromas.child(
+                ui::segment(
+                    ("bg", option as usize),
+                    option.title(),
+                    background == option,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.update_state(cx, move |state| {
+                            state.set_stage_background(option);
+                        });
+                    }),
+                ),
+            );
+        }
+        let mut neutrals = ui::segmented();
+        for option in [StageBackground::Dark, StageBackground::Checker] {
+            neutrals = neutrals.child(
+                ui::segment(
+                    ("bg", option as usize),
+                    option.title(),
+                    background == option,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.update_state(cx, move |state| {
+                            state.set_stage_background(option);
+                        });
+                    }),
+                ),
+            );
+        }
+
+        ui::section(
+            "Escena",
+            "Fondo para chroma en OBS, rejilla y encuadre del avatar.",
+        )
+        .child(
             ui::card().child(
                 ui::card_body()
-                    .child(Self::size_stepper(
-                        SizeSpec {
-                            title: "Ancho",
-                            description: "Píxeles lógicos; el PNG se adapta.",
-                            value: width,
-                            down_id: "width-down",
-                            up_id: "width-up",
-                            down: narrower,
-                            up: wider,
-                            axis: SizeAxis::Width,
-                        },
-                        cx,
-                    ))
-                    .child(ui::divider())
-                    .child(Self::size_stepper(
-                        SizeSpec {
-                            title: "Alto",
-                            description: "Píxeles lógicos; el PNG se adapta.",
-                            value: height,
-                            down_id: "height-down",
-                            up_id: "height-up",
-                            down: shorter,
-                            up: taller,
-                            axis: SizeAxis::Height,
-                        },
-                        cx,
-                    ))
-                    .child(ui::divider())
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .child(ui::label("En mi pantalla"))
-                            .child(ui::hint(
-                                "Oculto sigue renderizando para OBS; Mostrar lo devuelve o lo crea.",
-                            ))
+                            .child(ui::label("Fondo del escenario"))
+                            .child(chromas)
+                            .child(neutrals)
+                            .child(ui::hint("Verde, azul y magenta se recortan con Chroma Key.")),
+                    )
+                    .child(ui::divider())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_4()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(ui::label("Rejilla"))
+                                    .child(ui::hint("Guía para centrar al avatar.")),
+                            )
+                            .child(ui::switch("show-grid", show_grid).on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                    let next = !this.state.read(cx).settings.stage.show_grid;
+                                    this.update_state(cx, move |state| {
+                                        state.set_show_grid(next);
+                                    });
+                                }),
+                            )),
+                    )
+                    .child(ui::divider())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(ui::label("Tamaño"))
+                                    .child(ui::hint("También con la rueda sobre el avatar.")),
+                            )
                             .child(
                                 div()
                                     .flex()
                                     .flex_row()
-                                    .flex_wrap()
                                     .items_center()
                                     .gap_2()
-                                    .child(ui::button("hide-avatar", "Ocultar").on_mouse_down(
+                                    .child(ui::icon_button("zoom-down", "−").on_mouse_down(
                                         MouseButton::Left,
-                                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                            window::park_avatar(&this.state, cx);
+                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                            this.update_state(cx, move |state| {
+                                                state.set_avatar_scale(smaller);
+                                            });
                                         }),
                                     ))
-                                    .child(
-                                        ui::primary_button("show-avatar", "Mostrar").on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                                window::show_avatar(&this.state, cx);
-                                            }),
-                                        ),
-                                    ),
+                                    .child(ui::value_badge(format!("{percent} %")))
+                                    .child(ui::icon_button("zoom-up", "+").on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                            this.update_state(cx, move |state| {
+                                                state.set_avatar_scale(bigger);
+                                            });
+                                        }),
+                                    )),
                             ),
                     )
-                    .child(ui::hint(
-                        "Minimizar congela la captura de OBS; «Ocultar» la mantiene activa.",
-                    ))
+                    .child(
+                        ui::button("reset-view", "Centrar avatar")
+                            .w_full()
+                            .justify_center()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                    this.update_state(cx, |state| state.reset_avatar_view());
+                                }),
+                            ),
+                    )
+                    .child(ui::hint("Arrastrá el avatar en el escenario para moverlo."))
                     .child(ui::divider())
                     .child(
                         div()
@@ -937,9 +1191,7 @@ impl SettingsView {
                                     .flex_col()
                                     .gap_1()
                                     .child(ui::label("Siempre visible"))
-                                    .child(ui::hint(
-                                        "Mantiene el avatar por encima de las demás ventanas.",
-                                    )),
+                                    .child(ui::hint("Por encima de las demás ventanas.")),
                             )
                             .child(ui::switch("always-on-top", topmost).on_mouse_down(
                                 MouseButton::Left,
@@ -951,10 +1203,7 @@ impl SettingsView {
                                     this.apply_topmost(next, cx);
                                 }),
                             )),
-                    )
-                    .child(ui::hint(
-                        "Arrastrá los bordes del avatar para redimensionarlo. Clic derecho para volver aquí.",
-                    )),
+                    ),
             ),
         )
     }
@@ -965,8 +1214,8 @@ impl SettingsView {
             .flex_col()
             .gap_2()
             .flex_shrink_0()
-            .px(px(24.))
-            .py(px(14.))
+            .px(px(12.))
+            .py(px(10.))
             .border_t_1()
             .border_color(ui::border())
             .child(
@@ -977,7 +1226,7 @@ impl SettingsView {
                     .justify_between()
                     .gap_4()
                     .child(ui::hint(
-                        "Se guarda solo. La X cierra toda la app (ajustes + avatar).",
+                        "Se guarda solo. En OBS: Captura de ventana → PNGTuber Lite (WGC) + Chroma Key.",
                     ))
                     .child(
                         ui::destructive_button("quit-app", "Salir de la app").on_mouse_down(
@@ -1011,95 +1260,15 @@ fn format_db(db: f32) -> String {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (settings, mouth_open, status, audio_error, devices, devices_error, storage_error) = {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (settings, mouth_open, status, storage_error) = {
             let state = self.state.read(cx);
             (
                 state.settings.clone(),
                 state.mouth_open,
                 state.audio_status.clone(),
-                state.audio_error.clone(),
-                state.devices.clone(),
-                state.devices_error.clone(),
                 state.storage_error.clone(),
             )
-        };
-
-        let preview = self.preview_panel(cx);
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap_6()
-            .w_full()
-            .max_w(px(760.))
-            .child(self.avatar_section(&settings, cx))
-            .child(Self::audio_section(
-                &settings,
-                &devices,
-                devices_error.as_deref(),
-                &status,
-                audio_error.as_deref(),
-                cx,
-            ))
-            .child(self.audio_level_section(&settings, &status, mouth_open, cx))
-            .child(self.window_section(&settings, cx));
-
-        // Con ancho suficiente, el contenido hace scroll a la izquierda y la
-        // preview queda fija a la derecha. En una ventana estrecha se apila
-        // arriba y todo comparte el mismo scroll.
-        let wide = f32::from(window.viewport_size().width) >= 950.0;
-        let body = if wide {
-            div()
-                .id("settings-wide")
-                .flex()
-                .flex_row()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .child(
-                    div()
-                        .id("settings-body")
-                        .flex_1()
-                        .min_w_0()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.body_scroll)
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .w_full()
-                                .p(px(24.))
-                                .child(content),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("preview-panel")
-                        .flex_shrink_0()
-                        .h_full()
-                        .overflow_y_scroll()
-                        .child(div().p(px(24.)).child(preview)),
-                )
-        } else {
-            div()
-                .id("settings-body")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&self.body_scroll)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_6()
-                        .w_full()
-                        .p(px(24.))
-                        .child(preview)
-                        .child(content),
-                )
         };
 
         div()
@@ -1108,8 +1277,17 @@ impl Render for SettingsView {
             .flex_col()
             .bg(ui::window_bg())
             .text_color(ui::fg())
-            .child(self.header())
-            .child(body)
+            .child(self.header(mouth_open, &status))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.left_rail(&settings, cx))
+                    .child(self.stage(cx))
+                    .child(self.right_panel(cx)),
+            )
             .child(self.footer(storage_error.as_deref(), cx))
     }
 }

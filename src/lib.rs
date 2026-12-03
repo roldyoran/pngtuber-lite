@@ -1,4 +1,4 @@
-//! PNGTuber Lite: overlay transparente con VAD por RMS.
+//! PNGTuber Lite: ventana única estilo Veadotube Mini con VAD por RMS.
 //!
 //! La biblioteca expone la composición (`app`, `window`), los features y las
 //! piezas compartidas. El binario (`src/main.rs`) solo arranca la aplicación.

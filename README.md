@@ -4,20 +4,20 @@
 
 [![Build](https://github.com/roldyoran/pngtuber-lite/actions/workflows/build.yml/badge.svg)](https://github.com/roldyoran/pngtuber-lite/actions/workflows/build.yml)
 
-Overlay de escritorio ultraligero para un avatar PNGTuber: una ventana con
-barra superior nativa y cliente transparente, siempre visible encima del
-escritorio, que abre y cierra la boca con tu voz. Sin IA, sin
-reconocimiento de voz y sin modelos: solo RMS, histéresis y dos imágenes.
+Ventana única estilo Veadotube Mini para un avatar PNGTuber: escenario
+central con el avatar, barra de escena a la izquierda y panel de estado,
+micrófono y sensibilidad a la derecha. Abre y cierra la boca con tu voz.
+Sin IA, sin reconocimiento de voz y sin modelos: solo RMS, histéresis
+y dos imágenes.
 
 - Rust + GPUI (sin Electron, sin webview).
 - Dos PNG (boca cerrada / boca abierta) con transparencia real por píxel.
 - VAD por umbral en dBFS con tiempos de ataque/cierre para no parpadear.
 - Selección de micrófono por identificador estable.
-- Ajustes con guardado automático y **previsualización lateral**.
-- El overlay no se crea hasta pulsar **Mostrar**: el primer arranque no tapa
-  nada.
-- Arrastrable con el botón izquierdo y redimensionable por los bordes; clic
-  derecho reabre los ajustes.
+- Todo en una pantalla: el escenario **es** lo que sale en OBS.
+- Avatar arrastrable en el escenario y rueda para el tamaño; fondo chroma
+  (verde/azul/magenta) para recortar con `Chroma Key`.
+- Ajustes con guardado automático, sin botón Guardar.
 
 ## Requisitos
 
@@ -40,64 +40,49 @@ Actions.
 
 ## Primer arranque
 
-La app abre solo la ventana de ajustes, con una **previsualización** del avatar
-en el panel derecho. Todavía no hay ninguna ventana transparente encima del
-escritorio.
+La app abre la ventana única: escenario en el centro, escena a la izquierda
+y estado/micrófono/sensibilidad a la derecha.
 
-1. En **Avatar**, elige el PNG de boca cerrada y el de boca abierta. La
-   previsualización cambia al ritmo de tu voz.
+1. En **Estado #1**, elige el PNG de boca cerrada y el de boca abierta. El
+   avatar del escenario cambia al ritmo de tu voz.
 2. En **Micrófono**, elige el dispositivo (o deja el predeterminado del
    sistema) y comprueba que el estado diga *Escuchando*.
-3. En **Nivel de audio**, habla y observa el medidor: la línea ámbar es el
-   umbral. Ajusta **Sensibilidad** hasta que la etiqueta cambie entre
-   `SILENCIO` y `HABLANDO` con tu voz normal, sin abrirse con ruido de fondo.
-4. Pulsa **Mostrar overlay** (se habilita al importar al menos un PNG). Ahí
-   nace la ventana transparente real, en la posición y el tamaño guardados.
+3. En **Sensibilidad**, habla y observa los medidores: la línea ámbar es el
+   umbral. Ajusta hasta que la etiqueta cambie entre `SILENCIO` y `HABLANDO`
+   con tu voz normal, sin abrirse con ruido de fondo.
+4. Arrastrá el avatar en el escenario para colocarlo y usá la rueda para su
+   tamaño. Elegí el fondo (verde, azul o magenta) según lo que recortes
+   en OBS.
 
-Los cambios se guardan solos en `%APPDATA%\pngtuber-lite\settings.json`, junto
-a una copia de los PNG en `avatars\`.
+Los cambios se guardan solos en `%APPDATA%\pngtuber-lite\settings.json`,
+junto a una copia de los PNG en `avatars\`.
 
 ## Uso diario
 
-- **Arrastrar:** botón izquierdo sobre el avatar o desde su barra superior.
-- **Redimensionar:** arrastra cualquiera de los cuatro lados o esquinas
-  (también con los bordes nativos de la ventana).
-- **Barra del avatar:** muestra `PNGTuber Lite · avatar` con minimizar,
-  maximizar y cerrar; la X cierra toda la app.
-- **Abrir ajustes:** clic derecho sobre el avatar.
-- **Ajustes:** la X cierra toda la app (ajustes + avatar), igual que
-  **Salir de la app**. Sigue en la barra de tareas junto al avatar.
-- **Ocultar de la pantalla sin cerrar:** en **Ventana** o en la preview, botón
-  **Ocultar**. El avatar se aparca fuera de los monitores y **sigue
-  renderizando para OBS**. **Mostrar** lo devuelve a su última posición y lo
-  sube por encima de la ventana de ajustes.
-- **Salir del todo:** botón **Salir de la app** en el pie de ajustes.
-
-> Minimizar con la barra de Windows congela la captura de OBS. Para OBS usa
-> **Ocultar**: la ventana se mueve fuera del escritorio pero sigue dibujando
-> frames.
+- **Mover:** botón izquierdo sobre el avatar, dentro del escenario.
+- **Tamaño:** rueda del ratón sobre el escenario, o −/+ en **Escena**.
+- **Centrar:** botón **C** de la barra izquierda, o **Centrar avatar**.
+- **Fondo:** botón **B** de la barra izquierda (rota verde → azul →
+  magenta → oscuro → cuadros), o en **Escena**.
+- **Rejilla:** botón **#** para la guía de centrado.
+- **Micrófono:** botón **M** para activar o silenciar la detección.
+- **Ayuda OBS:** botón **?** con los pasos de captura.
+- **Salir del todo:** botón **Salir de la app** en el pie.
 
 ## Captura en OBS
 
-El overlay está pensado para `Captura de ventana` con transparencia real:
+La ventana única está pensada para `Captura de ventana`:
 
 1. En OBS, añade una fuente **Captura de ventana**.
 2. Como método elige **Windows 10 (1903 y posteriores)** (WGC). El método
    automático usa BitBlt para esta clase de ventana y sale en negro.
-3. En ventana elige **PNGTuber Lite · avatar**. La ventana de ajustes aparece
-   como **PNGTuber Lite · ajustes**.
-4. Si la fuente ya existía de antes (cuando el título estaba vacío), **borra
-   la fuente y créala de nuevo**: la selección guardada apuntaba al título
-   viejo.
-
-Notas: el overlay es una ventana normal con barra superior, así que muestra
-botón en la barra de tareas y aparece en Alt+Tab junto a ajustes. Con
-**Ocultar** el avatar se aparca fuera de los monitores y OBS lo sigue
-capturando.
+3. En ventana elige **PNGTuber Lite**.
+4. Si usás fondo verde, azul o magenta, agregá el filtro **Chroma Key**
+   a la fuente y elegí el color correspondiente.
+5. Recortá la fuente al escenario si no querés que se vean las barras.
 
 > Si con WGC quedara una línea de 1 px en el borde, activá **Client Area**
-> en las propiedades de la fuente de OBS: la app ya quita el borde DWM y las
-> esquinas redondeadas en Windows 11.
+> en las propiedades de la fuente de OBS.
 
 ## Presupuesto
 
@@ -110,15 +95,15 @@ El piso de GPUI en Windows (hilo de VSync) es conocido y se declara.
 
 ```text
 src/
-├── main.rs          arranque: solo ajustes, sin overlay
+├── main.rs          arranque: abre la ventana única
 ├── app.rs           AppState + bomba de eventos de audio
-├── window.rs        opciones, apertura de ajustes y overlay perezoso
-├── win32.rs         shim aislado: arrastre, redimensionado, siempre visible y captura para OBS
+├── window.rs        opciones y apertura de la ventana única
+├── win32.rs         shim aislado: siempre visible e icono
 ├── shared/ui.rs     tokens y controles propios
 └── features/
     ├── avatar/      carga, copia y decodificación de PNG
     ├── audio/       cpal, RMS y VAD puro con tests
-    └── settings/    esquema v1, escritura atómica, UI y preview
+    └── settings/    esquema v1, escritura atómica y vista única
 ```
 
 ## Documentación

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Overlay PNGTuber en Rust + GPUI. **Este PC no compila.** La verificación es
+Ventana única PNGTuber en Rust + GPUI, estilo Veadotube Mini. **Este PC no La verificación es
 siempre GitHub Actions: `fmt --check` en cada push; `clippy -D warnings` y
 `test` solo si cambia `src/`, `Cargo.toml` o `Cargo.lock`; `build --release`
 siempre. No ejecutes `cargo check`, `clippy` ni `build` en local.
@@ -10,8 +10,7 @@ siempre. No ejecutes `cargo check`, `clippy` ni `build` en local.
 | Necesitas… | Va en |
 | --- | --- |
 | Una pantalla o feature nuevo | `src/features/<nombre>/` (`mod.rs` = API, `view.rs` = Render) |
-| Lógica pura testeable | `features/<nombre>/mod.rs` o un submódulo sin GPUI, con tests |
-| Una pieza visual de varios features | `src/shared/ui.rs` (sin lógica de producto) |
+| Lógica pura testeable | `features/<nombre>/mod.rs` o un submódulo sin GPUI, con tests || Una pieza visual de varios features | `src/shared/ui.rs` (sin lógica de producto) |
 | Una llamada nativa de Windows | `src/win32.rs`, con `#[cfg(windows)]` y comentario `SAFETY` |
 | Documentar una frontera | `docs/` |
 | El plan y la evidencia | `odd/tasks/` |
@@ -25,6 +24,7 @@ siempre. No ejecutes `cargo check`, `clippy` ni `build` en local.
 - **Sin componentes de terceros:** `gpui-kit` va con `default-features = false`.
   No añadas `gpui-component`, `gpui-kit-assets`, `tray-icon` ni frameworks UI.
 - **`unsafe`:** solo en `win32.rs`, aislado por función y con justificación.
+  El arrastre del avatar es lógica GPUI pura dentro del escenario (sin HWND).
 - **Audio:** el callback de cpal no asigna, no bloquea y no consulta el reloj.
   El VAD es puro (`vad.rs`) y se prueba con `cargo test` en el CI.
 - **Hilos:** la UI nunca construye ni destruye el stream; eso ocurre en el hilo

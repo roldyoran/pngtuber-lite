@@ -2,11 +2,7 @@
 //!
 //! Los bytes se copian al directorio de datos para que mover el archivo
 //! original no rompa la configuración. La decodificación ocurre una sola vez
-//! por archivo: `img(Arc<Image>)` reutiliza la entrada de caché de GPUI.
-
-pub mod view;
-
-pub use view::AvatarView;
+//! por archivo: el escenario y las miniaturas comparten la misma textura.
 
 use std::fs::{self, File};
 use std::io::Read;
