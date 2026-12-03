@@ -8,11 +8,14 @@
 //! rueda ajusta su tamaño.
 //!
 //! Sin botón "Guardar": cada control confirma su cambio, lo persiste y avisa
-//! al resto de la aplicación. Todos los controles son piezas de
-//! `shared::ui`; no hay componentes de terceros.
+//! al resto de la aplicación. Los controles base son piezas de
+//! `shared::ui`; el deslizador de umbral y el selector de color vienen de
+//! la librería de componentes de GPUI Kit.
 
 use std::time::Duration;
 
+use gpui_kit::component::color_picker::{ColorPickerEvent, ColorPickerState, ColorSelect};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::*;
 
 use crate::app::AppState;
@@ -45,15 +48,66 @@ pub struct SettingsView {
     /// La interfaz flota sobre el escenario. Oculta, solo queda el avatar
     /// para que OBS capture únicamente al personaje.
     show_ui: bool,
+    /// Deslizador del umbral (GPUI Kit): la rayita amarilla se arrastra a
+    /// donde se quiera sin perder la lectura exacta ni los presets.
+    threshold: Entity<SliderState>,
+    /// Selector de color del fondo (GPUI Kit): paletas, hexadecimal y
+    /// deslizadores, sincronizado con el color personalizado.
+    color: Entity<ColorPickerState>,
     #[allow(dead_code)]
     observed: Subscription,
+    #[allow(dead_code)]
+    threshold_sub: Subscription,
+    #[allow(dead_code)]
+    color_sub: Subscription,
     #[allow(dead_code)]
     ticker: Task<()>,
 }
 
 impl SettingsView {
-    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let observed = cx.observe(&state, |_, _, cx| cx.notify());
+        // El deslizador refleja la sensibilidad guardada; al arrastrarlo se
+        // persiste el umbral como con cualquier otro control.
+        let sensitivity = state.read(cx).settings.audio.sensitivity;
+        let threshold = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(100.0)
+                .step(1.0)
+                .default_value(sensitivity as f32)
+        });
+        let threshold_sub = cx.subscribe(&threshold, |this, _, event: &SliderEvent, cx| {
+            if let SliderEvent::Change(value) = event {
+                let next = value.start().round().clamp(0.0, 100.0) as u8;
+                this.update_state(cx, |state| state.set_sensitivity(next));
+            }
+        });
+        // El selector parte del color personalizado guardado; al elegir se
+        // aplica al fondo como si fuera el botón Elegir.
+        let (custom_r, custom_g, custom_b) = {
+            let stage = &state.read(cx).settings.stage;
+            (stage.custom_r, stage.custom_g, stage.custom_b)
+        };
+        let color = cx.new(|cx| {
+            ColorPickerState::new(window, cx).default_value(Hsla::from(Rgba {
+                r: custom_r as f32 / 255.0,
+                g: custom_g as f32 / 255.0,
+                b: custom_b as f32 / 255.0,
+                a: 1.0,
+            }))
+        });
+        let color_sub = cx.subscribe(&color, |this, _, event: &ColorPickerEvent, cx| {
+            if let ColorPickerEvent::Change(Some(picked)) = event {
+                let rgb = picked.to_rgb();
+                let next = (
+                    (rgb.r * 255.0).round() as u8,
+                    (rgb.g * 255.0).round() as u8,
+                    (rgb.b * 255.0).round() as u8,
+                );
+                this.update_state(cx, |state| state.set_custom_rgb(next));
+            }
+        });
         let ticker = cx.spawn(async move |this, cx| {
             loop {
                 let running = this
@@ -99,7 +153,11 @@ impl SettingsView {
             avatar_drag: None,
             show_help: false,
             show_ui: true,
+            threshold,
+            color,
             observed,
+            threshold_sub,
+            color_sub,
             ticker,
         }
     }
@@ -151,6 +209,50 @@ impl SettingsView {
                     state.storage_error = Some(message);
                 });
             }
+        }
+    }
+
+    /// Empuja la sensibilidad al deslizador cuando cambió por otro control
+    /// (presets, −/+). Con guarda de igualdad: sin bucle de repintado.
+    fn sync_threshold(&self, settings: &Settings, window: &mut Window, cx: &mut Context<Self>) {
+        let want = settings.audio.sensitivity as f32;
+        let current = self.threshold.read(cx).value().start();
+        if (current - want).abs() > f32::EPSILON {
+            self.threshold.update(cx, |slider, cx| {
+                slider.set_value(want, window, cx);
+            });
+        }
+    }
+
+    /// Empuja el color personalizado al selector cuando cambió por otro
+    /// camino. Compara en RGB de 8 bits: sin bucle de repintado.
+    fn sync_color(&self, settings: &Settings, window: &mut Window, cx: &mut Context<Self>) {
+        let want = (
+            settings.stage.custom_r,
+            settings.stage.custom_g,
+            settings.stage.custom_b,
+        );
+        let current = self.color.read(cx).value().map(|picked| {
+            let rgb = picked.to_rgb();
+            (
+                (rgb.r * 255.0).round() as u8,
+                (rgb.g * 255.0).round() as u8,
+                (rgb.b * 255.0).round() as u8,
+            )
+        });
+        if current != Some(want) {
+            self.color.update(cx, |picker, cx| {
+                picker.set_value(
+                    Hsla::from(Rgba {
+                        r: want.0 as f32 / 255.0,
+                        g: want.1 as f32 / 255.0,
+                        b: want.2 as f32 / 255.0,
+                        a: 1.0,
+                    }),
+                    window,
+                    cx,
+                );
+            });
         }
     }
 
@@ -943,11 +1045,15 @@ impl SettingsView {
                         div()
                             .flex()
                             .flex_col()
-                            .gap_2()
+                            .gap_1()
                             .child(ui::label("Umbral manual"))
-                            .child(Self::threshold_slider(threshold_fraction, cx))
+                            .child(
+                                Slider::new(&self.threshold)
+                                    .text_color(ui::warning())
+                                    .accessibility_label("Umbral de sensibilidad"),
+                            )
                             .child(ui::hint(
-                                "Tocá la barra para poner el umbral justo donde veas tu voz.",
+                                "Arrastrá el punto amarillo a donde veas tu voz.",
                             )),
                     )
                     .child(ui::divider())
@@ -985,7 +1091,7 @@ impl SettingsView {
                     )
                     .child(presets)
                     .child(ui::hint(
-                        "Hablá y mirá el escenario: la barra lateral se llena en verde y la boca se abre al pasar el umbral.",
+                        "Hablá y mirá el medidor: se llena en verde y la boca se abre al pasar el umbral.",
                     )),
             ),
         )
@@ -1039,66 +1145,20 @@ impl SettingsView {
                             .flex_col()
                             .gap_2()
                             .child(ui::label("Color personalizado"))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_3()
-                                    .child(
-                                        div()
-                                            .w(px(40.))
-                                            .h(px(40.))
-                                            .flex_shrink_0()
-                                            .rounded_md()
-                                            .border_1()
-                                            .border_color(ui::border())
-                                            .bg(rgb(custom_hex(&settings.stage))),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_2()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .child(ui::value_badge(format!(
-                                                "#{:02X}{:02X}{:02X}",
-                                                settings.stage.custom_r,
-                                                settings.stage.custom_g,
-                                                settings.stage.custom_b
-                                            )))
-                                            .child(
-                                                ui::button("pick-color", "Elegir…").on_mouse_down(
-                                                    MouseButton::Left,
-                                                    cx.listener(
-                                                        |this, _: &MouseDownEvent, _, cx| {
-                                                            this.update_state(cx, |state| {
-                                                                state.pick_custom_color()
-                                                            });
-                                                        },
-                                                    ),
-                                                ),
-                                            ),
-                                    ),
-                            )
-                            .child(Self::channel_stepper(
-                                "Rojo",
-                                settings.stage.custom_r,
-                                0,
-                                cx,
-                            ))
-                            .child(Self::channel_stepper(
-                                "Verde",
-                                settings.stage.custom_g,
-                                1,
-                                cx,
-                            ))
-                            .child(Self::channel_stepper(
-                                "Azul",
-                                settings.stage.custom_b,
-                                2,
-                                cx,
+                            .child(ColorSelect::new(&self.color).featured_colors(vec![
+                                Hsla::from(ui::chroma_green()),
+                                Hsla::from(ui::chroma_blue()),
+                                Hsla::from(ui::chroma_magenta()),
+                                Hsla::from(ui::stage_dark()),
+                                Hsla::from(Rgba {
+                                    r: 1.0,
+                                    g: 1.0,
+                                    b: 1.0,
+                                    a: 1.0,
+                                }),
+                            ]))
+                            .child(ui::hint(
+                                "Paletas, hexadecimal o deslizadores: se aplica al fondo al instante.",
                             )),
                     )
                     .child(ui::divider())
@@ -1277,89 +1337,6 @@ impl SettingsView {
             .border_color(ui::border())
             .bg(color)
     }
-
-    /// Barra de 24 segmentos para poner el umbral a mano: cada clic fija
-    /// la sensibilidad según la posición (−20 dB a la izquierda,
-    /// −60 dB a la derecha). El segmento ámbar marca el umbral actual.
-    fn threshold_slider(fraction: f32, cx: &mut Context<Self>) -> Div {
-        let mut bar = div().flex().flex_row().gap(px(2.)).w_full();
-        let marker = ((fraction * 24.0).floor() as usize).min(23);
-        for index in 0..24usize {
-            let filled = (index as f32 + 1.0) / 24.0 <= fraction + 0.001;
-            let color = if index == marker {
-                ui::warning()
-            } else if filled {
-                ui::primary()
-            } else {
-                ui::muted_bg()
-            };
-            let sensitivity = (((index + 1) as f32 / 24.0 * 100.0).round() as u8).min(100);
-            bar = bar.child(
-                div()
-                    .id(("threshold-seg", index))
-                    .flex_1()
-                    .h(px(26.))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .bg(color)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                            this.update_state(cx, move |state| state.set_sensitivity(sensitivity));
-                        }),
-                    ),
-            );
-        }
-        bar
-    }
-
-    /// Paso de un canal (0-255) del color personalizado. Elegir un valor
-    /// lo aplica al fondo al instante.
-    fn channel_stepper(label: &'static str, value: u8, channel: u8, cx: &mut Context<Self>) -> Div {
-        let down = value.saturating_sub(8);
-        let up = value.saturating_add(8);
-        let (down_id, up_id) = match channel {
-            0 => ("custom-r-down", "custom-r-up"),
-            1 => ("custom-g-down", "custom-g-up"),
-            _ => ("custom-b-down", "custom-b-up"),
-        };
-
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(ui::label(label))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(ui::icon_button(down_id, "−").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                            this.update_state(cx, move |state| match channel {
-                                0 => state.set_custom_red(down),
-                                1 => state.set_custom_green(down),
-                                _ => state.set_custom_blue(down),
-                            });
-                        }),
-                    ))
-                    .child(ui::value_badge(format!("{value}")))
-                    .child(ui::icon_button(up_id, "+").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                            this.update_state(cx, move |state| match channel {
-                                0 => state.set_custom_red(up),
-                                1 => state.set_custom_green(up),
-                                _ => state.set_custom_blue(up),
-                            });
-                        }),
-                    )),
-            )
-    }
 }
 
 /// Color personalizado del fondo como hexadecimal para `rgb()`.
@@ -1378,9 +1355,13 @@ fn format_db(db: f32) -> String {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = self.state.read(cx).settings.clone();
         let show_ui = self.show_ui;
+        // Los controles del kit guardan su propio estado: se sincronizan
+        // cuando otro control cambió el ajuste (presets o carga inicial).
+        self.sync_threshold(&settings, &mut *window, cx);
+        self.sync_color(&settings, &mut *window, cx);
 
         let mut root = div()
             .size_full()

@@ -50,12 +50,13 @@ y estado/micrófono/sensibilidad a la derecha.
    avatar del escenario cambia al ritmo de tu voz.
 2. En **Micrófono**, elige el dispositivo (o deja el predeterminado del
    sistema) y comprueba que el estado diga *Escuchando*.
-3. En **Sensibilidad**, habla y observa los medidores: la línea ámbar es el
-   umbral. Ajusta hasta que la etiqueta cambie entre `SILENCIO` y `HABLANDO`
-   con tu voz normal, sin abrirse con ruido de fondo.
+3. En **Sensibilidad**, habla y observa el medidor: la rayita ámbar es el
+   umbral. Arrastrá el deslizador hasta que la etiqueta cambie entre
+   `SILENCIO` y `HABLANDO` con tu voz normal, sin abrirse con ruido de
+   fondo.
 4. Arrastrá el avatar en el escenario para colocarlo y usá la rueda para su
    tamaño. Elegí el fondo: transparente (solo sale el personaje), verde,
-   azul, magenta, personalizado (canales R/G/B) o cuadros.
+   azul, magenta, personalizado (paletas o hexadecimal) o cuadros.
 5. Para transmitir, ocultá la interfaz (botón **Ocultar interfaz**, en la
    barra superior o en **Interfaz**, o clic derecho en el escenario). En
    OBS solo aparecerá el personaje; clic derecho para traerla de vuelta.
@@ -72,8 +73,7 @@ junto a una copia de los PNG en `avatars\`.
   transparente: ideal para OBS. Clic derecho para mostrarla de nuevo.
 - **Fondo:** botón **B** de la barra izquierda (rota transparente → verde →
   azul → magenta → oscuro → cuadros → personalizado), o en **Escena**:
-  lista de fondos, muestra con hexadecimal, selector **Elegir…** y
-  canales R/G/B para un color exacto.
+  lista de fondos y selector de color (paletas, hexadecimal, deslizadores).
 - **Rejilla:** botón **#** para la guía de centrado.
 - **Micrófono:** botón **M** para activar o silenciar la detección.
 - **Ayuda OBS:** botón **?** con los pasos de captura.

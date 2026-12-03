@@ -21,8 +21,9 @@ siempre. No ejecutes `cargo check`, `clippy` ni `build` en local.
   antes de cada push, contrasta las firmas con `~/.cargo/registry` o docs.rs.
 - **Diseño:** tokens y piezas de `src/shared/ui.rs`; nada de colores, bordes,
   radios o alturas sueltas. Detalles en `docs/design-system.md`.
-- **Sin componentes de terceros:** `gpui-kit` va con `default-features = false`.
-  No añadas `gpui-component`, `gpui-kit-assets`, `tray-icon` ni frameworks UI.
+- **Componentes del kit:** `gpui-kit` va con `default-features = false` más
+  `features = ["component"]` (deslizador de umbral, selector de color).
+  No añadas `gpui-kit-assets`, `tray-icon` ni frameworks UI.
 - **`unsafe`:** solo en `win32.rs`, aislado por función y con justificación.
   El arrastre del avatar es lógica GPUI pura dentro del escenario (sin HWND).
 - **Audio:** el callback de cpal no asigna, no bloquea y no consulta el reloj.

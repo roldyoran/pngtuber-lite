@@ -62,15 +62,12 @@ mod imp {
 
     use gpui_kit::Window;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, POINT, RECT, WPARAM};
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{
         DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
         DwmSetWindowAttribute,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::Controls::Dialogs::{
-        CC_ANYCOLOR, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW,
-    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HWND_TOP,
@@ -522,47 +519,11 @@ mod imp {
         };
         set_visible_origin(&rect);
     }
-
-    /// Abre el selector de color nativo de Windows y devuelve el RGB
-    /// elegido. Es un diálogo modal bloqueante, igual que el de archivos:
-    /// se llama desde la UI y devuelve `None` si se cancela.
-    pub fn pick_color(initial: (u8, u8, u8)) -> Option<(u8, u8, u8)> {
-        // SAFETY: `ChooseColorW` solo escribe en el `CHOOSECOLORW` de la pila
-        // y en el búfer de 16 colores personalizados, también en la pila y
-        // vivo durante la llamada. Sin `hwndOwner` el diálogo se centra en
-        // la pantalla. `COLORREF` codifica `0x00BBGGRR`.
-        unsafe {
-            let mut custom = [COLORREF(0); 16];
-            let mut options = CHOOSECOLORW {
-                lStructSize: std::mem::size_of::<CHOOSECOLORW>() as u32,
-                hwndOwner: HWND::default(),
-                hInstance: HWND::default(),
-                rgbResult: COLORREF(
-                    (initial.0 as u32) | ((initial.1 as u32) << 8) | ((initial.2 as u32) << 16),
-                ),
-                lpCustColors: custom.as_mut_ptr(),
-                Flags: CC_FULLOPEN | CC_ANYCOLOR | CC_RGBINIT,
-                lCustData: LPARAM(0),
-                lpfnHook: None,
-                lpTemplateName: PCWSTR::null(),
-            };
-            if ChooseColorW(&mut options).as_bool() {
-                let raw = options.rgbResult.0;
-                Some((
-                    (raw & 0xff) as u8,
-                    ((raw >> 8) & 0xff) as u8,
-                    ((raw >> 16) & 0xff) as u8,
-                ))
-            } else {
-                None
-            }
-        }
-    }
 }
 
 #[cfg(windows)]
 pub use imp::{
-    begin_drag, begin_resize, drag_step, park, pick_color, prepare_capture, raise, remember_origin,
+    begin_drag, begin_resize, drag_step, park, prepare_capture, raise, remember_origin,
     resize_step, set_window_icon, show,
 };
 
@@ -601,11 +562,6 @@ pub fn resize_step() -> Option<DragStep> {
 
 #[cfg(not(windows))]
 pub fn set_window_icon(_window: &gpui_kit::Window) {}
-
-#[cfg(not(windows))]
-pub fn pick_color(_initial: (u8, u8, u8)) -> Option<(u8, u8, u8)> {
-    None
-}
 
 #[cfg(not(windows))]
 pub fn prepare_capture(_window: &gpui_kit::Window) {}

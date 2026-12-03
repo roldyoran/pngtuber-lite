@@ -470,34 +470,42 @@ pub fn segment(
         .child(text.into())
 }
 
-/// Medidor horizontal con la marca del umbral.
-///
-/// `fill` y `threshold` van en 0..=1; `speaking` cambia el color del relleno.
+/// Medidor de nivel con el umbral dibujado sobre la barra: la pista
+/// recorta el relleno y la rayita va como hermana, a caballo de la
+/// pista, para que nunca quede flotando ni recortada.
 pub fn meter(fill: f32, threshold: f32, speaking: bool) -> Div {
     div()
         .relative()
         .w_full()
-        .h(px(12.))
-        .rounded_full()
-        .bg(muted_bg())
-        .overflow_hidden()
+        .h(px(14.))
         .child(
             div()
                 .absolute()
-                .left(px(0.))
-                .top(px(0.))
-                .bottom(px(0.))
-                .w(relative(fill.clamp(0., 1.)))
+                .inset(px(0.))
+                .my(px(3.))
                 .rounded_full()
-                .bg(if speaking { success() } else { primary() }),
+                .bg(muted_bg())
+                .overflow_hidden()
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(0.))
+                        .top(px(0.))
+                        .bottom(px(0.))
+                        .w(relative(fill.clamp(0., 1.)))
+                        .rounded_full()
+                        .bg(if speaking { success() } else { primary() }),
+                ),
         )
         .child(
             div()
                 .absolute()
-                .left(relative(threshold.clamp(0., 1.)))
                 .top(px(0.))
                 .bottom(px(0.))
-                .w(px(2.))
+                .w(px(3.))
+                .ml(px(-1.5))
+                .left(relative(threshold.clamp(0., 1.)))
+                .rounded_full()
                 .bg(warning()),
         )
 }

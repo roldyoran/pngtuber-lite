@@ -12,8 +12,9 @@ keywords = ["pngtuber", "vtuber", "overlay", "obs", "gpui"]
 categories = ["multimedia::video", "gui"]
 
 [dependencies]
-# GPUI + plataforma, sin la librería de componentes ni los assets del Kit.
-gpui-kit = { version = "0.11.0", default-features = false }
+# GPUI + plataforma, con la librería de componentes del Kit (Slider,
+# ColorPicker) y sin sus assets. El tema oscuro se activa en `main`. 
+gpui-kit = { version = "0.11.0", default-features = false, features = ["component"] }
 
 # Captura de micrófono (WASAPI en Windows).
 cpal = "0.18.2"
@@ -34,14 +35,12 @@ raw-window-handle = "0.6"
 anyhow = "1"
 
 [target.'cfg(windows)'.dependencies]
-# Solo el shim de arrastre, captura para OBS, "siempre visible", icono y
-# selector de color nativo. Misma versión que GPUI.
+# Solo el shim de arrastre, captura para OBS e icono. Misma versión que GPUI.
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
-    "Win32_UI_Controls_Dialogs",
     "Win32_System_Com",
     "Win32_Graphics_Dwm",
     "Win32_System_LibraryLoader",

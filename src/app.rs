@@ -159,52 +159,22 @@ impl AppState {
         self.persist();
     }
 
-    /// Canal del color personalizado (0-255). Elegir un canal aplica el
-    /// fondo personalizado al instante, como un selector de color.
-    pub fn set_custom_red(&mut self, value: u8) {
-        self.set_custom_channel(0, value);
-    }
-
-    pub fn set_custom_green(&mut self, value: u8) {
-        self.set_custom_channel(1, value);
-    }
-
-    pub fn set_custom_blue(&mut self, value: u8) {
-        self.set_custom_channel(2, value);
-    }
-
-    fn set_custom_channel(&mut self, channel: u8, value: u8) {
-        let current = match channel {
-            0 => self.settings.stage.custom_r,
-            1 => self.settings.stage.custom_g,
-            _ => self.settings.stage.custom_b,
-        };
-        if current == value && self.settings.stage.background == StageBackground::Custom {
-            return;
-        }
-        match channel {
-            0 => self.settings.stage.custom_r = value,
-            1 => self.settings.stage.custom_g = value,
-            _ => self.settings.stage.custom_b = value,
-        }
-        self.settings.stage.background = StageBackground::Custom;
-        self.persist();
-    }
-
-    /// Abre el selector de color nativo y aplica el elegido al fondo.
-    pub fn pick_custom_color(&mut self) {
-        let initial = (
+    /// Color personalizado completo (0-255 por canal). Lo usa el selector
+    /// del kit: elegir color aplica el fondo personalizado al instante.
+    pub fn set_custom_rgb(&mut self, rgb: (u8, u8, u8)) {
+        let current = (
             self.settings.stage.custom_r,
             self.settings.stage.custom_g,
             self.settings.stage.custom_b,
         );
-        if let Some((r, g, b)) = crate::win32::pick_color(initial) {
-            self.settings.stage.custom_r = r;
-            self.settings.stage.custom_g = g;
-            self.settings.stage.custom_b = b;
-            self.settings.stage.background = StageBackground::Custom;
-            self.persist();
+        if current == rgb && self.settings.stage.background == StageBackground::Custom {
+            return;
         }
+        self.settings.stage.custom_r = rgb.0;
+        self.settings.stage.custom_g = rgb.1;
+        self.settings.stage.custom_b = rgb.2;
+        self.settings.stage.background = StageBackground::Custom;
+        self.persist();
     }
 
     pub fn set_show_grid(&mut self, show_grid: bool) {

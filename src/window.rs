@@ -53,8 +53,8 @@ pub fn open_main(state: Entity<AppState>, cx: &mut App) -> anyhow::Result<()> {
 
     let bounds = main_bounds(cx);
     let view_state = state.clone();
-    let handle = cx.open_window(main_options(bounds), move |_, cx| {
-        cx.new(|cx| SettingsView::new(view_state, cx))
+    let handle = cx.open_window(main_options(bounds), move |window, cx| {
+        cx.new(|cx| SettingsView::new(view_state, window, cx))
     })?;
     let handle: AnyWindowHandle = handle.into();
     let _ = handle.update(cx, |_, window, cx| {
