@@ -68,7 +68,7 @@ mod imp {
         DwmSetWindowAttribute,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::Dialogs::{
+    use windows::Win32::UI::Controls::Dialogs::{
         CC_ANYCOLOR, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
@@ -536,13 +536,13 @@ mod imp {
             let mut options = CHOOSECOLORW {
                 lStructSize: std::mem::size_of::<CHOOSECOLORW>() as u32,
                 hwndOwner: HWND::default(),
-                hInstance: HINSTANCE::default(),
+                hInstance: HWND::default(),
                 rgbResult: COLORREF(
                     (initial.0 as u32) | ((initial.1 as u32) << 8) | ((initial.2 as u32) << 16),
                 ),
                 lpCustColors: custom.as_mut_ptr(),
                 Flags: CC_FULLOPEN | CC_ANYCOLOR | CC_RGBINIT,
-                lCustData: 0,
+                lCustData: LPARAM(0),
                 lpfnHook: None,
                 lpTemplateName: PCWSTR::null(),
             };
