@@ -990,15 +990,6 @@ impl SettingsView {
                                             });
                                         }),
                                     )),
-                            )
-                            .child(
-                                ui::ghost_button("sensitivity-help", "Ayuda OBS").on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                        this.show_help = !this.show_help;
-                                        cx.notify();
-                                    }),
-                                ),
                             ),
                     )
                     .child(presets)
@@ -1074,7 +1065,32 @@ impl SettingsView {
                                             .border_color(ui::border())
                                             .bg(rgb(custom_hex(&settings.stage))),
                                     )
-                                    .child(ui::hint("Mové un canal y se aplica al fondo.")),
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_2()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(ui::value_badge(format!(
+                                                "#{:02X}{:02X}{:02X}",
+                                                settings.stage.custom_r,
+                                                settings.stage.custom_g,
+                                                settings.stage.custom_b
+                                            )))
+                                            .child(
+                                                ui::button("pick-color", "Elegir…").on_mouse_down(
+                                                    MouseButton::Left,
+                                                    cx.listener(
+                                                        |this, _: &MouseDownEvent, _, cx| {
+                                                            this.update_state(cx, |state| {
+                                                                state.pick_custom_color()
+                                                            });
+                                                        },
+                                                    ),
+                                                ),
+                                            ),
+                                    ),
                             )
                             .child(Self::channel_stepper(
                                 "Rojo",

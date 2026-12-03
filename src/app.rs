@@ -199,6 +199,22 @@ impl AppState {
         self.persist();
     }
 
+    /// Abre el selector de color nativo y aplica el elegido al fondo.
+    pub fn pick_custom_color(&mut self) {
+        let initial = (
+            self.settings.stage.custom_r,
+            self.settings.stage.custom_g,
+            self.settings.stage.custom_b,
+        );
+        if let Some((r, g, b)) = crate::win32::pick_color(initial) {
+            self.settings.stage.custom_r = r;
+            self.settings.stage.custom_g = g;
+            self.settings.stage.custom_b = b;
+            self.settings.stage.background = StageBackground::Custom;
+            self.persist();
+        }
+    }
+
     pub fn set_show_grid(&mut self, show_grid: bool) {
         if self.settings.stage.show_grid == show_grid {
             return;

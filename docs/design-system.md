@@ -28,7 +28,8 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
   etiqueta): MIC, REJILLA, fondo (muestra el actual y rota), CENTRAR
   y AYUDA.
 - Escenario a pantalla completa: fondo transparente, chroma, color
-  personalizado R/G/B, oscuro o cuadros; rejilla opcional. El avatar se
+  personalizado (muestra + hexadecimal + selector nativo o R/G/B),
+  oscuro o cuadros; rejilla opcional. El avatar se
   arrastra con el botón izquierdo y la rueda ajusta la escala.
 - Panel derecho flotante: Estado #1, Micrófono, Sensibilidad, Escena
   (incluye color personalizado) e Interfaz (ocultar + salir).

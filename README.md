@@ -71,8 +71,9 @@ junto a una copia de los PNG en `avatars\`.
   derecho en el escenario. Solo queda el personaje sobre fondo
   transparente: ideal para OBS. Clic derecho para mostrarla de nuevo.
 - **Fondo:** botón **B** de la barra izquierda (rota transparente → verde →
-  azul → magenta → oscuro → cuadros → personalizado), o en **Escena**,
-  donde también hay canales R/G/B para un color exacto.
+  azul → magenta → oscuro → cuadros → personalizado), o en **Escena**:
+  lista de fondos, muestra con hexadecimal, selector **Elegir…** y
+  canales R/G/B para un color exacto.
 - **Rejilla:** botón **#** para la guía de centrado.
 - **Micrófono:** botón **M** para activar o silenciar la detección.
 - **Ayuda OBS:** botón **?** con los pasos de captura.
