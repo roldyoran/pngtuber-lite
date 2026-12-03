@@ -17,13 +17,6 @@ use pngtuber_lite::window;
 fn main() {
     gpui_kit::application().run(|cx| {
         gpui_kit::init(cx);
-        // El campo hexadecimal del kit usa el tema global: oscuro para que
-        // combine con la interfaz.
-        gpui_kit::component::theme::Theme::change(
-            gpui_kit::component::theme::ThemeMode::Dark,
-            None,
-            cx,
-        );
 
         let paths = Paths::discover();
         let settings = Settings::load(&paths);

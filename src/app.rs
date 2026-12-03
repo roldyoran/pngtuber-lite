@@ -160,8 +160,8 @@ impl AppState {
     }
 
     /// Color personalizado completo (0-255 por canal). Lo usa el campo
-    /// hexadecimal: escribir un color válido aplica el fondo personalizado
-    /// al instante.
+    /// hexadecimal base: escribir un color válido aplica el fondo
+    /// personalizado al instante.
     pub fn set_custom_rgb(&mut self, rgb: (u8, u8, u8)) {
         let current = (
             self.settings.stage.custom_r,

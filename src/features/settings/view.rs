@@ -8,13 +8,13 @@
 //! rueda ajusta su tamaño.
 //!
 //! Sin botón "Guardar": cada control confirma su cambio, lo persiste y avisa
-//! al resto de la aplicación. Los controles base son piezas de
-//! `shared::ui`; el campo hexadecimal usa el `Input` de la librería de
-//! componentes de GPUI Kit.
+//! al resto de la aplicación. Todos los controles son piezas de
+//! `shared::ui`; el campo hexadecimal usa el `Input` base de GPUI Kit,
+//! sin la librería de componentes para que el binario siga ligero.
 
 use std::time::Duration;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::base::input::{Input, InputEditorStyle, InputEvent, InputState};
 use gpui_kit::*;
 
 use crate::app::AppState;
@@ -47,8 +47,9 @@ pub struct SettingsView {
     /// La interfaz flota sobre el escenario. Oculta, solo queda el avatar
     /// para que OBS capture únicamente al personaje.
     show_ui: bool,
-    /// Campo hexadecimal del fondo personalizado (GPUI Kit): al escribir
-    /// un color válido se aplica al fondo como Personalizado al instante.
+    /// Campo hexadecimal del fondo personalizado (Input base, sin
+    /// componentes): al escribir un color válido se aplica al fondo como
+    /// Personalizado al instante.
     hex_input: Entity<InputState>,
     #[allow(dead_code)]
     observed: Subscription,
@@ -69,9 +70,19 @@ impl SettingsView {
         };
         let initial_hex = format!("#{custom_r:02X}{custom_g:02X}{custom_b:02X}");
         let hex_input = cx.new(|cx| {
-            InputState::new(window, cx)
+            let mut state = InputState::new(window, cx)
                 .placeholder("#RRGGBB")
-                .default_value(initial_hex)
+                .default_value(initial_hex);
+            // Estilo oscuro propio (sin tema del kit): texto claro sobre
+            // pozo oscuro para que combine con el panel flotante.
+            state.set_editor_style(InputEditorStyle {
+                foreground: Hsla::from(ui::fg()),
+                background: Hsla::from(ui::muted_bg()),
+                border: Hsla::from(ui::border()),
+                caret: Hsla::from(ui::fg()),
+                ..Default::default()
+            });
+            state
         });
         let hex_sub = cx.subscribe(&hex_input, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -1111,6 +1122,14 @@ impl SettingsView {
                                         div()
                                             .flex_1()
                                             .min_w_0()
+                                            .h(px(32.))
+                                            .px(px(10.))
+                                            .flex()
+                                            .items_center()
+                                            .bg(ui::muted_bg())
+                                            .border_1()
+                                            .border_color(ui::border())
+                                            .rounded_md()
                                             .child(Input::new(&self.hex_input)),
                                     ),
                             )
