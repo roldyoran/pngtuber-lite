@@ -389,7 +389,7 @@ impl SettingsView {
                     }
                 }),
             )
-            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 let delta = match event.delta {
                     ScrollDelta::Pixels(point) => f32::from(point.y),
                     ScrollDelta::Lines(point) => point.y * 30.0,
@@ -546,7 +546,7 @@ impl SettingsView {
             )
     }
 
-    fn right_panel(&self, cx: &mut Context<Self>) -> Div {
+    fn right_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let (settings, mouth_open, status, audio_error, devices, devices_error, storage_error) = {
             let state = self.state.read(cx);
             (
