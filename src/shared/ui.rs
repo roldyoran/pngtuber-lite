@@ -553,17 +553,9 @@ pub fn rail_button(
         .py(px(7.))
         .rounded_md()
         .cursor_pointer()
-        .bg(if active {
-            hover_bg()
-        } else {
-            rgba(0x00000000)
-        })
+        .bg(if active { hover_bg() } else { rgba(0x00000000) })
         .border_1()
-        .border_color(if active {
-            border()
-        } else {
-            rgba(0x00000000)
-        })
+        .border_color(if active { border() } else { rgba(0x00000000) })
         .hover(|style| style.bg(hover_bg()))
         .active(|style| style.bg(active_bg()))
         .child(

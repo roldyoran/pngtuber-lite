@@ -234,42 +234,43 @@ impl SettingsView {
             .py(px(10.))
             .border_r_1()
             .border_color(ui::border())
-            .child(ui::rail_button("rail-mic", "M", "MIC", mic_on).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    let next = !this.state.read(cx).settings.audio.enabled;
-                    this.update_state(cx, move |state| {
-                        state.set_audio_enabled(next);
-                    });
-                }),
-            ))
-            .child(ui::rail_button("rail-grid", "#", "REJILLA", grid_on).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    let next = !this.state.read(cx).settings.stage.show_grid;
-                    this.update_state(cx, move |state| state.set_show_grid(next));
-                }),
-            ))
             .child(
-                ui::rail_button(
-                    "rail-bg",
-                    "B",
-                    settings.stage.background.title(),
-                    true,
-                )
-                .on_mouse_down(
+                ui::rail_button("rail-mic", "M", "MIC", mic_on).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.update_state(cx, |state| state.cycle_stage_background());
+                        let next = !this.state.read(cx).settings.audio.enabled;
+                        this.update_state(cx, move |state| {
+                            state.set_audio_enabled(next);
+                        });
                     }),
                 ),
             )
-            .child(ui::rail_button("rail-fit", "C", "CENTRAR", false).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    this.update_state(cx, |state| state.reset_avatar_view());
-                }),
-            ))
+            .child(
+                ui::rail_button("rail-grid", "#", "REJILLA", grid_on).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        let next = !this.state.read(cx).settings.stage.show_grid;
+                        this.update_state(cx, move |state| state.set_show_grid(next));
+                    }),
+                ),
+            )
+            .child(
+                ui::rail_button("rail-bg", "B", settings.stage.background.title(), true)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                            this.update_state(cx, |state| state.cycle_stage_background());
+                        }),
+                    ),
+            )
+            .child(
+                ui::rail_button("rail-fit", "C", "CENTRAR", false).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.update_state(cx, |state| state.reset_avatar_view());
+                    }),
+                ),
+            )
             .child(
                 ui::rail_button("rail-help", "?", "AYUDA", self.show_help).on_mouse_down(
                     MouseButton::Left,
@@ -354,26 +355,24 @@ impl SettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .on_mouse_move(cx.listener(
-                |this, event: &MouseMoveEvent, _, cx| {
-                    let Some(last) = this.avatar_drag else {
-                        return;
-                    };
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        return;
-                    }
-                    let dx = f32::from(event.position.x) - f32::from(last.x);
-                    let dy = f32::from(event.position.y) - f32::from(last.y);
-                    if dx == 0.0 && dy == 0.0 {
-                        return;
-                    }
-                    this.avatar_drag = Some(event.position);
-                    this.state.update(cx, |state, cx| {
-                        state.move_avatar_live(dx, dy);
-                        cx.notify();
-                    });
-                },
-            ))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                let Some(last) = this.avatar_drag else {
+                    return;
+                };
+                if event.pressed_button != Some(MouseButton::Left) {
+                    return;
+                }
+                let dx = f32::from(event.position.x) - f32::from(last.x);
+                let dy = f32::from(event.position.y) - f32::from(last.y);
+                if dx == 0.0 && dy == 0.0 {
+                    return;
+                }
+                this.avatar_drag = Some(event.position);
+                this.state.update(cx, |state, cx| {
+                    state.move_avatar_live(dx, dy);
+                    cx.notify();
+                });
+            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
@@ -390,20 +389,18 @@ impl SettingsView {
                     }
                 }),
             )
-            .on_scroll_wheel(cx.listener(
-                |this, event: &ScrollWheelEvent, _, cx| {
-                    let delta = match event.delta {
-                        ScrollDelta::Pixels(point) => f32::from(point.y),
-                        ScrollDelta::Lines(point) => point.y * 30.0,
-                    };
-                    if delta == 0.0 {
-                        return;
-                    }
-                    let scale = this.state.read(cx).settings.stage.scale;
-                    let next = (scale * (1.0 + delta * 0.001)).clamp(0.2, 4.0);
-                    this.update_state(cx, move |state| state.set_avatar_scale(next));
-                },
-            ));
+            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+                let delta = match event.delta {
+                    ScrollDelta::Pixels(point) => f32::from(point.y),
+                    ScrollDelta::Lines(point) => point.y * 30.0,
+                };
+                if delta == 0.0 {
+                    return;
+                }
+                let scale = this.state.read(cx).settings.stage.scale;
+                let next = (scale * (1.0 + delta * 0.001)).clamp(0.2, 4.0);
+                this.update_state(cx, move |state| state.set_avatar_scale(next));
+            }));
 
         let mut avatar = div()
             .relative()
@@ -486,11 +483,11 @@ impl SettingsView {
                         .text_color(ui::fg())
                         .child(db_text),
                 )
-                .child(div().flex_1().child(ui::meter(
-                    level,
-                    threshold_fraction,
-                    mouth_open,
-                )))
+                .child(
+                    div()
+                        .flex_1()
+                        .child(ui::meter(level, threshold_fraction, mouth_open)),
+                )
                 .child(ui::chip(state_text, state_color)),
         );
 
@@ -581,12 +578,7 @@ impl SettingsView {
             .child(self.sensitivity_section(&settings, &status, mouth_open, cx))
             .child(self.scene_section(&settings, cx));
         if let Some(message) = storage_error {
-            sections = sections.child(
-                div()
-                    .text_xs()
-                    .text_color(ui::danger())
-                    .child(message),
-            );
+            sections = sections.child(div().text_xs().text_color(ui::danger()).child(message));
         }
 
         div()
@@ -1096,7 +1088,9 @@ impl SettingsView {
                             .child(ui::label("Fondo del escenario"))
                             .child(chromas)
                             .child(neutrals)
-                            .child(ui::hint("Verde, azul y magenta se recortan con Chroma Key.")),
+                            .child(ui::hint(
+                                "Verde, azul y magenta se recortan con Chroma Key.",
+                            )),
                     )
                     .child(ui::divider())
                     .child(
