@@ -33,16 +33,6 @@ const METER_IDLE_FRAME: Duration = Duration::from_millis(500);
 /// Tamaño base del avatar a escala 1.0, en píxeles lógicos.
 const AVATAR_BASE: f32 = 320.0;
 
-/// Datos compartidos por la barra superior y la barra de nivel.
-struct MeterData {
-    level: f32,
-    threshold: f32,
-    db_text: String,
-    state_text: &'static str,
-    state_color: Rgba,
-    mouth_open: bool,
-}
-
 pub struct SettingsView {
     state: Entity<AppState>,
     right_scroll: ScrollHandle,
@@ -180,47 +170,24 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Datos compartidos por la barra superior y la barra de nivel.
-    fn meter_data(&self, cx: &mut App) -> MeterData {
-        let state = self.state.read(cx);
-        let running = matches!(state.audio_status, AudioStatus::Running(_));
-        let level = if running {
-            db_fraction(self.display_db)
-        } else {
-            0.0
-        };
-        let threshold = db_fraction(Vad::threshold_db(state.settings.audio.sensitivity));
-        let db_text = if running {
-            format_db(self.display_db)
-        } else {
-            "—".to_string()
-        };
-        let (state_text, state_color) = match &state.audio_status {
-            AudioStatus::Running(_) if state.mouth_open => ("HABLANDO", ui::success()),
-            AudioStatus::Running(_) => ("SILENCIO", ui::faint()),
-            AudioStatus::Starting => ("CONECTANDO", ui::warning()),
-            AudioStatus::Error(_) => ("ERROR", ui::danger()),
-            AudioStatus::Stopped => ("APAGADO", ui::faint()),
-        };
-        MeterData {
-            level,
-            threshold,
-            db_text,
-            state_text,
-            state_color,
-            mouth_open: state.mouth_open,
-        }
-    }
-
     /// Barra superior flotante: marca, estado y ocultar interfaz.
     fn top_bar(&self, cx: &mut Context<Self>) -> Div {
-        let meter = self.meter_data(cx);
+        let (state_text, state_color) = {
+            let state = self.state.read(cx);
+            match &state.audio_status {
+                AudioStatus::Running(_) if state.mouth_open => ("HABLANDO", ui::success()),
+                AudioStatus::Running(_) => ("SILENCIO", ui::faint()),
+                AudioStatus::Starting => ("CONECTANDO", ui::warning()),
+                AudioStatus::Error(_) => ("ERROR", ui::danger()),
+                AudioStatus::Stopped => ("APAGADO", ui::faint()),
+            }
+        };
 
         div()
             .absolute()
             .top(px(12.))
             .left(px(88.))
-            .right(px(328.))
+            .right(px(336.))
             .flex()
             .flex_row()
             .items_center()
@@ -255,7 +222,7 @@ impl SettingsView {
                             .child("P"),
                     )
                     .child(ui::chip("estado #1", ui::muted()))
-                    .child(ui::chip(meter.state_text, meter.state_color)),
+                    .child(ui::chip(state_text, state_color)),
             )
             .child(
                 ui::ghost_button("hide-ui", "Ocultar interfaz").on_mouse_down(
@@ -490,62 +457,6 @@ impl SettingsView {
         stage
     }
 
-    /// Interfaz que flota sobre el escenario: medidor vertical y barra de
-    /// nivel. Solo se dibuja con la interfaz visible.
-    fn stage_chrome(&self, cx: &mut Context<Self>) -> Div {
-        let meter = self.meter_data(cx);
-
-        div()
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .w_full()
-            .h_full()
-            .child(
-                div()
-                    .absolute()
-                    .left(px(12.))
-                    .top(px(64.))
-                    .bottom(px(64.))
-                    .w(px(10.))
-                    .child(ui::vertical_meter(
-                        meter.level,
-                        meter.threshold,
-                        meter.mouth_open,
-                    )),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(88.))
-                    .right(px(328.))
-                    .bottom(px(12.))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .px(px(12.))
-                    .py(px(8.))
-                    .rounded_lg()
-                    .bg(ui::panel_float())
-                    .border_1()
-                    .border_color(ui::border())
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui::fg())
-                            .child(meter.db_text),
-                    )
-                    .child(div().flex_1().child(ui::meter(
-                        meter.level,
-                        meter.threshold,
-                        meter.mouth_open,
-                    )))
-                    .child(ui::chip(meter.state_text, meter.state_color)),
-            )
-    }
-
     fn obs_help(&self, cx: &mut Context<Self>) -> Div {
         div()
             .absolute()
@@ -639,7 +550,7 @@ impl SettingsView {
             .top(px(12.))
             .right(px(12.))
             .bottom(px(12.))
-            .w(px(304.))
+            .w(px(320.))
             .rounded_lg()
             .bg(ui::panel_float())
             .border_1()
@@ -1037,6 +948,17 @@ impl SettingsView {
                             )
                             .child(ui::hint("0 dB")),
                     )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(ui::label("Umbral manual"))
+                            .child(Self::threshold_slider(threshold_fraction, cx))
+                            .child(ui::hint(
+                                "Tocá la barra para poner el umbral justo donde veas tu voz.",
+                            )),
+                    )
                     .child(ui::divider())
                     .child(
                         div()
@@ -1095,63 +1017,20 @@ impl SettingsView {
         let smaller = (settings.stage.scale - 0.1).clamp(0.2, 4.0);
         let bigger = (settings.stage.scale + 0.1).clamp(0.2, 4.0);
 
-        let mut chromas = ui::segmented();
-        for option in [
-            StageBackground::Green,
-            StageBackground::Blue,
-            StageBackground::Magenta,
-        ] {
-            chromas = chromas.child(
-                ui::segment(
-                    ("bg", option as usize),
-                    option.title(),
-                    background == option,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        this.update_state(cx, move |state| {
-                            state.set_stage_background(option);
-                        });
-                    }),
-                ),
-            );
-        }
-        let mut neutrals = ui::segmented();
-        for option in [StageBackground::Dark, StageBackground::Checker] {
-            neutrals = neutrals.child(
-                ui::segment(
-                    ("bg", option as usize),
-                    option.title(),
-                    background == option,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        this.update_state(cx, move |state| {
-                            state.set_stage_background(option);
-                        });
-                    }),
-                ),
-            );
-        }
-        let mut specials = ui::segmented();
-        for option in [StageBackground::Transparent, StageBackground::Custom] {
-            specials = specials.child(
-                ui::segment(
-                    ("bg", option as usize),
-                    option.title(),
-                    background == option,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        this.update_state(cx, move |state| {
-                            state.set_stage_background(option);
-                        });
-                    }),
-                ),
-            );
+        let mut bg_list = div()
+            .flex()
+            .flex_col()
+            .rounded_md()
+            .border_1()
+            .border_color(ui::border())
+            .overflow_hidden();
+        for option in StageBackground::ALL {
+            bg_list = bg_list.child(Self::background_row(
+                option,
+                background == option,
+                &settings.stage,
+                cx,
+            ));
         }
 
         ui::section(
@@ -1167,9 +1046,7 @@ impl SettingsView {
                             .flex_col()
                             .gap_2()
                             .child(ui::label("Fondo del escenario"))
-                            .child(chromas)
-                            .child(neutrals)
-                            .child(specials)
+                            .child(bg_list)
                             .child(ui::hint(
                                 "Verde, azul, magenta y personalizado se recortan con Chroma Key.",
                             )),
@@ -1359,6 +1236,104 @@ impl SettingsView {
         )
     }
 
+    /// Fila del selector de fondo: muestra, nombre y estado. En lista
+    /// vertical no hay textos que se rompan por ancho.
+    fn background_row(
+        option: StageBackground,
+        selected: bool,
+        stage: &StageSettings,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        ui::list_row(("bg-row", option as usize), selected)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Self::background_dot(option, stage))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(if selected { ui::fg() } else { ui::muted() })
+                            .child(option.title()),
+                    ),
+            )
+            .child(if selected {
+                ui::chip("ACTIVO", ui::success())
+            } else {
+                div()
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    this.update_state(cx, move |state| {
+                        state.set_stage_background(option);
+                    });
+                }),
+            )
+    }
+
+    /// Muestra del color de cada fondo (el personalizado, el elegido).
+    fn background_dot(option: StageBackground, stage: &StageSettings) -> Div {
+        let color = match option {
+            StageBackground::Transparent => rgba(0x00000000),
+            StageBackground::Green => ui::chroma_green(),
+            StageBackground::Blue => ui::chroma_blue(),
+            StageBackground::Magenta => ui::chroma_magenta(),
+            StageBackground::Dark => ui::stage_dark(),
+            StageBackground::Checker => ui::checker_light(),
+            StageBackground::Custom => rgb(custom_hex(stage)),
+        };
+        div()
+            .flex_shrink_0()
+            .w(px(16.))
+            .h(px(16.))
+            .rounded_md()
+            .border_1()
+            .border_color(ui::border())
+            .bg(color)
+    }
+
+    /// Barra de 24 segmentos para poner el umbral a mano: cada clic fija
+    /// la sensibilidad según la posición (−20 dB a la izquierda,
+    /// −60 dB a la derecha). El segmento ámbar marca el umbral actual.
+    fn threshold_slider(fraction: f32, cx: &mut Context<Self>) -> Div {
+        let mut bar = div().flex().flex_row().gap(px(2.)).w_full();
+        let marker = ((fraction * 24.0).floor() as usize).min(23);
+        for index in 0..24usize {
+            let filled = (index as f32 + 1.0) / 24.0 <= fraction + 0.001;
+            let color = if index == marker {
+                ui::warning()
+            } else if filled {
+                ui::primary()
+            } else {
+                ui::muted_bg()
+            };
+            let sensitivity = (((index + 1) as f32 / 24.0 * 100.0).round() as u8).min(100);
+            bar = bar.child(
+                div()
+                    .id(("threshold-seg", index))
+                    .flex_1()
+                    .h(px(26.))
+                    .rounded_md()
+                    .cursor_pointer()
+                    .bg(color)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            this.update_state(cx, move |state| state.set_sensitivity(sensitivity));
+                        }),
+                    ),
+            );
+        }
+        bar
+    }
+
     /// Paso de un canal (0-255) del color personalizado. Elegir un valor
     /// lo aplica al fondo al instante.
     fn channel_stepper(label: &'static str, value: u8, channel: u8, cx: &mut Context<Self>) -> Div {
@@ -1438,8 +1413,7 @@ impl Render for SettingsView {
             root = root
                 .child(self.top_bar(cx))
                 .child(self.left_rail(&settings, cx))
-                .child(self.right_panel(cx))
-                .child(self.stage_chrome(cx));
+                .child(self.right_panel(cx));
             if self.show_help {
                 root = root.child(self.obs_help(cx));
             }
