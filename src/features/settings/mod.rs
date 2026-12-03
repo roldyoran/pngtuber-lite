@@ -84,6 +84,7 @@ pub enum StageBackground {
     Magenta,
     Dark,
     Checker,
+    Custom,
 }
 
 impl StageBackground {
