@@ -136,6 +136,14 @@ impl SettingsView {
             }
         });
 
+        let groups = {
+            // En el primer arranque se abre Avatar; cuando ya hay dos
+            // PNG, se abre Audio. No se persiste: es estado de UI.
+            let settings = &state.read(cx).settings;
+            let has_avatars = settings.avatar.closed.is_some() && settings.avatar.open.is_some();
+            [!has_avatars, has_avatars, false, false]
+        };
+
         Self {
             state,
             right_scroll: ScrollHandle::new(),
@@ -143,14 +151,7 @@ impl SettingsView {
             avatar_drag: None,
             show_help: false,
             show_ui: true,
-            groups: {
-                // En el primer arranque se abre Avatar; cuando ya hay dos
-                // PNG, se abre Audio. No se persiste: es estado de UI.
-                let settings = &state.read(cx).settings;
-                let has_avatars =
-                    settings.avatar.closed.is_some() && settings.avatar.open.is_some();
-                [!has_avatars, has_avatars, false, false]
-            },
+            groups,
             hex_input,
             observed,
             hex_sub,
@@ -1081,7 +1082,7 @@ impl SettingsView {
                     .child(name),
             )
             .child(if selected {
-                ui::settings_check(ui::settings_accent())
+                div().child(ui::settings_check(ui::settings_accent()))
             } else {
                 // Espacio reservado para alinear con la fila elegida.
                 div().w(px(13.)).h(px(13.))
