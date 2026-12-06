@@ -1230,3 +1230,114 @@ pub fn settings_panel_label(text: impl Into<SharedString>) -> Div {
         .text_color(settings_faint())
         .child(text.into().to_uppercase())
 }
+
+// ── Barras flotantes (V1 Zinc) ─────────────────────────────────────
+//
+// Mismo vidrio que el panel de ajustes: fondo `settings_panel()`, borde
+// `settings_panel_border()` y acento claro. La posición absoluta sigue en
+// la vista; aquí solo va el estilo.
+
+/// Contenedor de la barra superior: fila con el vidrio del panel.
+pub fn settings_topbar() -> Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(px(14.))
+        .bg(settings_panel())
+        .border_1()
+        .border_color(settings_panel_border())
+        .overflow_hidden()
+}
+
+/// Marca "P" de 24 px: pastilla de acento como la del panel.
+pub fn settings_brand() -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .w(px(24.))
+        .h(px(24.))
+        .rounded(px(8.))
+        .bg(settings_accent())
+        .text_xs()
+        .font_weight(FontWeight::BOLD)
+        .text_color(settings_accent_ink())
+        .child("P")
+}
+
+/// Contenedor de la barra lateral izquierda: columna con el vidrio del panel.
+pub fn settings_rail() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .w(px(72.))
+        .py(px(8.))
+        .rounded(px(14.))
+        .bg(settings_panel())
+        .border_1()
+        .border_color(settings_panel_border())
+        .overflow_hidden()
+}
+
+/// Botón de la barra lateral: icono Tabler de 18 px + etiqueta.
+///
+/// El activo lleva fondo `settings_selected()` y borde; el resto, hover
+/// tenue. `active` solo resalta: el estado real lo dice el icono y la etiqueta.
+pub fn settings_rail_button(
+    id: impl Into<ElementId>,
+    icon_path: &'static str,
+    label: impl Into<SharedString>,
+    active: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(4.))
+        .w(px(56.))
+        .py(px(7.))
+        .rounded(px(10.))
+        .cursor_pointer()
+        .bg(if active {
+            settings_selected()
+        } else {
+            rgba(0x00000000)
+        })
+        .border_1()
+        .border_color(if active {
+            settings_card_border()
+        } else {
+            rgba(0x00000000)
+        })
+        .hover(|style| style.bg(settings_hover()))
+        .active(|style| style.bg(settings_selected()))
+        .child(settings_icon(
+            icon_path,
+            18.,
+            if active {
+                settings_text()
+            } else {
+                settings_muted()
+            },
+        ))
+        .child(
+            div()
+                .text_xs()
+                .text_color(if active {
+                    settings_text()
+                } else {
+                    settings_faint()
+                })
+                .child(label.into()),
+        )
+}

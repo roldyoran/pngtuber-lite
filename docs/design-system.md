@@ -24,7 +24,8 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
   captura OBS (transparente real o chroma + `Chroma Key`).
 ```
 
-- Barra izquierda flotante: botones `rail_button` de 56 px (glifo +
+- Barra izquierda flotante: mismo vidrio que el panel (`settings_rail`,
+  radio 14). Botones `settings_rail_button` de 56 px (icono Tabler 18 px +
   etiqueta): MIC, REJILLA, fondo (muestra el actual y rota), CENTRAR
   y AYUDA.
 - Escenario a pantalla completa: fondo transparente, chroma, color
@@ -34,7 +35,9 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
 - Panel derecho flotante: Avatar, Audio, Escena y Aplicación (variante B ·
   Áreas). Audio junta Micrófono y Sensibilidad con sub-rótulos; cada grupo
   muestra su resumen en la cabecera y se pliega sin perder controles.
-- Barra superior flotante: marca, estado #1, HABLANDO y Ocultar interfaz.
+- Barra superior flotante: mismo vidrio que el panel (`settings_topbar`,
+  radio 14). Marca `settings_brand`, chips de estado y
+  `settings_ghost_button` con `eye-off` para ocultar la interfaz.
 - Con la interfaz oculta (botón o clic derecho) solo quedan el avatar y
   el fondo: transparente real sin filtros, o chroma + `Chroma Key`.
 
@@ -153,6 +156,18 @@ Semánticos reutilizados: `success()`, `warning()` y `danger()`.
 
 Radios del panel: 18 px (panel), 12 px (grupo), 8–10 px (tiles y controles).
 El vidrio se logra con tarjetas translúcidas y bordes, sin sombras.
+
+### Barras flotantes (V1 Zinc)
+
+La barra superior y la izquierda usan el mismo vidrio que el panel:
+`settings_panel()` + `settings_panel_border()`, radio 14.
+
+- `settings_topbar()`: fila con marca `settings_brand()` (pastilla 24 px,
+  radio 8), chips de estado y `settings_ghost_button` con `eye-off`.
+- `settings_rail()`: columna de 72 px con botones `settings_rail_button`
+  de 56 px (icono Tabler 18 px + etiqueta `text_xs`): `microphone`,
+  `grid-3x3`, `palette`, `crosshair` y `help`. El activo lleva fondo
+  `settings_selected()` y borde; el resto, hover tenue.
 
 ## Reglas
 

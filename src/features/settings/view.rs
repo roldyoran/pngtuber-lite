@@ -287,15 +287,16 @@ impl SettingsView {
     }
 
     /// Barra superior flotante: marca, estado y ocultar interfaz.
+    /// Mismo vidrio que el panel de ajustes.
     fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let (state_text, state_color) = {
             let state = self.state.read(cx);
             match &state.audio_status {
                 AudioStatus::Running(_) if state.mouth_open => ("HABLANDO", ui::success()),
-                AudioStatus::Running(_) => ("SILENCIO", ui::faint()),
+                AudioStatus::Running(_) => ("SILENCIO", ui::settings_faint()),
                 AudioStatus::Starting => ("CONECTANDO", ui::warning()),
                 AudioStatus::Error(_) => ("ERROR", ui::danger()),
-                AudioStatus::Stopped => ("APAGADO", ui::faint()),
+                AudioStatus::Stopped => ("APAGADO", ui::settings_faint()),
             }
         };
 
@@ -304,114 +305,101 @@ impl SettingsView {
             .top(px(12.))
             .left(px(88.))
             .right(px(336.))
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .px(px(12.))
-            .py(px(8.))
-            .rounded_lg()
-            .bg(ui::panel_float())
-            .border_1()
-            .border_color(ui::border())
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .min_w_0()
+                ui::settings_topbar()
                     .child(
                         div()
                             .flex()
+                            .flex_row()
                             .items_center()
-                            .justify_center()
-                            .flex_shrink_0()
-                            .w(px(24.))
-                            .h(px(24.))
-                            .rounded_md()
-                            .bg(ui::primary())
-                            .text_xs()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(ui::primary_fg())
-                            .child("P"),
+                            .gap_2()
+                            .min_w_0()
+                            .child(ui::settings_brand())
+                            .child(ui::chip("estado #1", ui::settings_muted()))
+                            .child(ui::chip(state_text, state_color)),
                     )
-                    .child(ui::chip("estado #1", ui::muted()))
-                    .child(ui::chip(state_text, state_color)),
-            )
-            .child(
-                ui::ghost_button("hide-ui", "Ocultar interfaz").on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_ui(cx)),
-                ),
+                    .child(
+                        ui::settings_ghost_button(
+                            "hide-ui",
+                            Some("icons/eye-off.svg"),
+                            "Ocultar interfaz",
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_ui(cx)),
+                        ),
+                    ),
             )
     }
 
+    /// Barra lateral izquierda con el vidrio del panel: iconos Tabler.
     fn left_rail(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
         let mic_on = settings.audio.enabled;
         let grid_on = settings.stage.show_grid;
 
-        div()
-            .absolute()
-            .left(px(12.))
-            .top(px(12.))
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_2()
-            .w(px(72.))
-            .py(px(8.))
-            .rounded_lg()
-            .bg(ui::panel_float())
-            .border_1()
-            .border_color(ui::border())
-            .child(
-                ui::rail_button("rail-mic", "M", "MIC", mic_on).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        let next = !this.state.read(cx).settings.audio.enabled;
-                        this.update_state(cx, move |state| {
-                            state.set_audio_enabled(next);
-                        });
-                    }),
-                ),
-            )
-            .child(
-                ui::rail_button("rail-grid", "#", "REJILLA", grid_on).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        let next = !this.state.read(cx).settings.stage.show_grid;
-                        this.update_state(cx, move |state| state.set_show_grid(next));
-                    }),
-                ),
-            )
-            .child(
-                ui::rail_button("rail-bg", "B", settings.stage.background.title(), true)
+        div().absolute().left(px(12.)).top(px(12.)).child(
+            ui::settings_rail()
+                .child(
+                    ui::settings_rail_button("rail-mic", "icons/microphone.svg", "MIC", mic_on)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                let next = !this.state.read(cx).settings.audio.enabled;
+                                this.update_state(cx, move |state| {
+                                    state.set_audio_enabled(next);
+                                });
+                            }),
+                        ),
+                )
+                .child(
+                    ui::settings_rail_button("rail-grid", "icons/grid-3x3.svg", "REJILLA", grid_on)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                let next = !this.state.read(cx).settings.stage.show_grid;
+                                this.update_state(cx, move |state| state.set_show_grid(next));
+                            }),
+                        ),
+                )
+                .child(
+                    ui::settings_rail_button(
+                        "rail-bg",
+                        "icons/palette.svg",
+                        settings.stage.background.title(),
+                        true,
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _: &MouseDownEvent, _, cx| {
                             this.update_state(cx, |state| state.cycle_stage_background());
                         }),
                     ),
-            )
-            .child(
-                ui::rail_button("rail-fit", "C", "CENTRAR", false).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.update_state(cx, |state| state.reset_avatar_view());
-                    }),
+                )
+                .child(
+                    ui::settings_rail_button("rail-fit", "icons/crosshair.svg", "CENTRAR", false)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                this.update_state(cx, |state| state.reset_avatar_view());
+                            }),
+                        ),
+                )
+                .child(
+                    ui::settings_rail_button(
+                        "rail-help",
+                        "icons/help.svg",
+                        "AYUDA",
+                        self.show_help,
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                            this.show_help = !this.show_help;
+                            cx.notify();
+                        }),
+                    ),
                 ),
-            )
-            .child(
-                ui::rail_button("rail-help", "?", "AYUDA", self.show_help).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.show_help = !this.show_help;
-                        cx.notify();
-                    }),
-                ),
-            )
+        )
     }
 
     fn stage_background_color(stage: &StageSettings) -> Rgba {
