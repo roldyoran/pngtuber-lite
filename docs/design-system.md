@@ -168,6 +168,10 @@ La barra superior y la izquierda usan el mismo vidrio que el panel:
   de 56 px (icono Tabler 18 px + etiqueta `text_xs`): `microphone`,
   `grid-3x3`, `palette`, `crosshair` y `help`. El activo lleva fondo
   `settings_selected()` y borde; el resto, hover tenue.
+- Diálogo de ayuda: tarjeta de 360 px con el vidrio del panel (radio 18),
+  cabecera con tile `help.svg` y cierre con `x.svg`, 4 pasos numerados
+  con `settings_step_number` (pastilla 24 px, radio 8) y botón
+  `Entendido` que la cierra.
 
 ## Reglas
 

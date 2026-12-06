@@ -561,6 +561,7 @@ impl SettingsView {
         stage
     }
 
+    /// Ayuda de OBS con el vidrio del panel: 4 pasos en lenguaje natural.
     fn obs_help(&self, cx: &mut Context<Self>) -> Div {
         div()
             .absolute()
@@ -573,42 +574,122 @@ impl SettingsView {
             .justify_center()
             .bg(rgba(0x000000aa))
             .child(
-                ui::card()
-                    .w(px(340.))
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(360.))
+                    .rounded(px(18.))
+                    .bg(ui::settings_panel())
+                    .border_1()
+                    .border_color(ui::settings_panel_border())
+                    .overflow_hidden()
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .px(px(16.))
-                            .py(px(12.))
-                            .child(ui::label("Capturar en OBS"))
-                            .child(ui::icon_button("help-close", "×").on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                    this.show_help = false;
-                                    cx.notify();
-                                }),
-                            )),
+                            .gap(px(9.))
+                            .px(px(10.))
+                            .py(px(9.))
+                            .border_b_1()
+                            .border_color(ui::settings_line())
+                            .child(ui::settings_icon_tile("icons/help.svg"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(1.))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(ui::settings_text())
+                                            .child("Capturar en OBS"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(ui::settings_faint())
+                                            .child("Tu avatar al aire en 4 pasos"),
+                                    ),
+                            )
+                            .child(
+                                ui::settings_icon_button("help-close", "icons/x.svg")
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                            this.show_help = false;
+                                            cx.notify();
+                                        }),
+                                    ),
+                            ),
                     )
-                    .child(ui::divider())
                     .child(
-                        ui::card_body()
+                        div()
+                            .flex()
+                            .flex_col()
                             .gap_2()
-                            .child(ui::hint("1 · Fuente → Captura de ventana (método WGC)."))
-                            .child(ui::hint("2 · Ventana: PNGTuber Lite + Client Area."))
-                            .child(ui::hint(
-                                "3 · Ocultá la interfaz: en OBS solo sale el personaje.",
+                            .p(px(9.))
+                            .child(Self::help_step(
+                                "1",
+                                "Agregá una fuente en OBS",
+                                "Tocá el + en Fuentes y elegí «Captura de ventana». En Windows, el método WGC es el que mejor funciona.",
                             ))
-                            .child(ui::hint(
-                                "4 · Transparente no necesita Chroma Key; con verde, azul, magenta o personalizado agregá el filtro.",
+                            .child(Self::help_step(
+                                "2",
+                                "Elegí esta ventana",
+                                "Seleccioná «PNGTuber Lite» y marcá el área de cliente, así no salen los bordes en la transmisión.",
                             ))
-                            .child(ui::hint(
-                                "Lo que ves en el escenario es lo que sale: arrastrá el avatar y usá la rueda para el tamaño.",
-                            )),
+                            .child(Self::help_step(
+                                "3",
+                                "Ocultá la interfaz",
+                                "Tocá el ojo de la barra superior o hacé clic derecho en el escenario: en OBS se va a ver solo tu personaje.",
+                            ))
+                            .child(Self::help_step(
+                                "4",
+                                "Ajustá el fondo",
+                                "Con el fondo Transparente no necesitás ningún filtro. Si usás Verde, Azul, Magenta o Personalizado, agregale el filtro «Chroma Key» a la fuente.",
+                            ))
+                            .child(ui::settings_divider())
+                            .child(ui::settings_hint(
+                                "Probá hablar un momento: si la boca se mueve con tu voz, ya está todo listo para salir en vivo.",
+                            ))
+                            .child(
+                                ui::settings_button("help-ok", None, "Entendido")
+                                    .w_full()
+                                    .justify_center()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                            this.show_help = false;
+                                            cx.notify();
+                                        }),
+                                    ),
+                            ),
                     ),
+            )
+    }
+
+    /// Paso numerado de la ayuda: número + título + explicación.
+    fn help_step(number: &str, title: &str, body: &str) -> Div {
+        div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap_2()
+            .py(px(2.))
+            .child(ui::settings_step_number(number))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .flex_1()
+                    .min_w_0()
+                    .child(ui::settings_label(title))
+                    .child(ui::settings_hint(body)),
             )
     }
 

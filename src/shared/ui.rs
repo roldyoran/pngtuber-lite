@@ -1287,6 +1287,23 @@ pub fn settings_rail() -> Div {
         .overflow_hidden()
 }
 
+/// Número de paso de la ayuda: pastilla de acento de 24 px.
+pub fn settings_step_number(text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .w(px(24.))
+        .h(px(24.))
+        .rounded(px(8.))
+        .bg(settings_accent())
+        .text_xs()
+        .font_weight(FontWeight::BOLD)
+        .text_color(settings_accent_ink())
+        .child(text.into())
+}
+
 /// Botón de la barra lateral: icono Tabler de 18 px + etiqueta.
 ///
 /// El activo lleva fondo `settings_selected()` y borde; el resto, hover
