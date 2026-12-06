@@ -671,3 +671,562 @@ pub fn notice(message: impl Into<SharedString>, color: Rgba) -> Div {
                 .child(message.into()),
         )
 }
+
+// ── Panel de ajustes (V1 Zinc) ─────────────────────────────────────
+//
+// Superficies translúcidas sobre el fondo del panel: el vidrio se logra
+// con tarjetas y bordes, sin sombras. Los tokens globales de arriba
+// siguen siendo los de la barra superior, la barra izquierda y la ayuda.
+
+/// Fondo del panel de ajustes.
+pub fn settings_panel() -> Rgba {
+    rgba(0x09090bf2)
+}
+
+pub fn settings_panel_border() -> Rgba {
+    rgba(0xffffff1a)
+}
+
+/// Tarjetas/grupos del panel.
+pub fn settings_card() -> Rgba {
+    rgba(0xffffff0a)
+}
+
+pub fn settings_card_border() -> Rgba {
+    rgba(0xffffff17)
+}
+
+/// Separadores internos del panel.
+pub fn settings_line() -> Rgba {
+    rgba(0xffffff12)
+}
+
+pub fn settings_text() -> Rgba {
+    rgb(0xfafafa)
+}
+
+pub fn settings_muted() -> Rgba {
+    rgb(0xa1a1aa)
+}
+
+pub fn settings_faint() -> Rgba {
+    rgb(0x71717a)
+}
+
+pub fn settings_accent() -> Rgba {
+    rgb(0xfafafa)
+}
+
+pub fn settings_accent_ink() -> Rgba {
+    rgb(0x18181b)
+}
+
+pub fn settings_ghost() -> Rgba {
+    rgba(0xffffff0a)
+}
+
+pub fn settings_well() -> Rgba {
+    rgba(0xffffff0b)
+}
+
+pub fn settings_selected() -> Rgba {
+    rgba(0xffffff14)
+}
+
+pub fn settings_hover() -> Rgba {
+    rgba(0xffffff0d)
+}
+
+pub fn settings_tile() -> Rgba {
+    rgba(0xffffff0f)
+}
+
+pub fn settings_tile_border() -> Rgba {
+    rgba(0xffffff1f)
+}
+
+pub fn settings_danger_bg() -> Rgba {
+    rgba(0xf871710e)
+}
+
+pub fn settings_danger_border() -> Rgba {
+    rgba(0xf8717147)
+}
+
+/// Icono Tabler teñido con `text_color` (los SVG usan `currentColor`).
+pub fn settings_icon(path: &'static str, size: f32, color: Rgba) -> Svg {
+    svg()
+        .path(path)
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink_0()
+        .text_color(color)
+}
+
+/// Pastilla de 28 px que enmarca el icono de cada grupo.
+pub fn settings_icon_tile(path: &'static str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .w(px(28.))
+        .h(px(28.))
+        .rounded(px(8.))
+        .bg(settings_tile())
+        .border_1()
+        .border_color(settings_tile_border())
+        .child(settings_icon(path, 16., settings_text()))
+}
+
+/// Grupo desplegable: tarjeta de 12 px que contiene cabecera y cuerpo.
+pub fn settings_group() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .rounded(px(12.))
+        .bg(settings_card())
+        .border_1()
+        .border_color(settings_card_border())
+        .overflow_hidden()
+}
+
+/// Cuerpo del grupo: aire uniforme y separador superior.
+pub fn settings_group_body() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p(px(9.))
+        .border_t_1()
+        .border_color(settings_line())
+}
+
+/// Cabecera de 52 px: icono, título, resumen, punto opcional y chevron.
+/// El clic va solo aquí, nunca en el cuerpo.
+pub fn settings_group_header(
+    id: impl Into<ElementId>,
+    icon_path: &'static str,
+    title: impl Into<SharedString>,
+    summary: impl Into<SharedString>,
+    dot: Option<Rgba>,
+    open: bool,
+) -> Stateful<Div> {
+    let chevron = if open {
+        "icons/chevron-up.svg"
+    } else {
+        "icons/chevron-down.svg"
+    };
+    let mut summary_row = div().flex().flex_row().items_center().gap_1().min_w_0();
+    if let Some(color) = dot {
+        summary_row = summary_row.child(
+            div()
+                .flex_shrink_0()
+                .w(px(5.))
+                .h(px(5.))
+                .rounded_full()
+                .bg(color),
+        );
+    }
+    summary_row = summary_row.child(
+        div()
+            .text_xs()
+            .text_color(settings_faint())
+            .truncate()
+            .child(summary.into()),
+    );
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(9.))
+        .h(px(52.))
+        .px(px(10.))
+        .cursor_pointer()
+        .hover(|style| style.bg(settings_hover()))
+        .child(settings_icon_tile(icon_path))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(settings_text())
+                        .child(title.into()),
+                )
+                .child(summary_row),
+        )
+        .child(settings_icon(chevron, 14., settings_faint()))
+}
+
+/// Rótulo de sub-bloque dentro de un grupo (Micrófono, Sensibilidad…).
+pub fn settings_sub_label(icon_path: &'static str, text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .child(settings_icon(icon_path, 12., settings_faint()))
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(settings_muted())
+                .child(text.into()),
+        )
+}
+
+/// Switch de 36×20 con knob de 16, en tonos del panel.
+pub fn settings_switch(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .w(px(36.))
+        .h(px(20.))
+        .p(px(2.))
+        .rounded_full()
+        .cursor_pointer()
+        .bg(if on {
+            settings_accent()
+        } else {
+            rgba(0xffffff1a)
+        })
+        .border_1()
+        .border_color(if on {
+            settings_accent()
+        } else {
+            rgba(0xffffff1a)
+        })
+        .when(on, |element| element.child(div().flex_1()))
+        .child(div().w(px(16.)).h(px(16.)).rounded_full().bg(if on {
+            settings_accent_ink()
+        } else {
+            settings_muted()
+        }))
+}
+
+/// Fila base de dispositivo/fondo: la vista añade radio, nombre y check.
+pub fn settings_device_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .h(px(36.))
+        .px(px(8.))
+        .rounded(px(14.))
+        .cursor_pointer()
+        .bg(if selected {
+            settings_selected()
+        } else {
+            rgba(0x00000000)
+        })
+        .when(!selected, |element| {
+            element.hover(|style| style.bg(settings_hover()))
+        })
+}
+
+/// Radio de 13 px para filas del panel.
+pub fn settings_radio(selected: bool) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .w(px(13.))
+        .h(px(13.))
+        .rounded_full()
+        .border_1()
+        .border_color(if selected {
+            settings_accent()
+        } else {
+            settings_tile_border()
+        })
+        .when(selected, |element| {
+            element.child(
+                div()
+                    .w(px(6.))
+                    .h(px(6.))
+                    .rounded_full()
+                    .bg(settings_accent()),
+            )
+        })
+}
+
+/// Check de 13 px a la derecha de la fila elegida.
+pub fn settings_check(color: Rgba) -> Svg {
+    settings_icon("icons/check.svg", 13., color)
+}
+
+/// Botón principal del panel: claro sobre oscuro, con icono opcional.
+pub fn settings_button(
+    id: impl Into<ElementId>,
+    icon_path: Option<&'static str>,
+    text: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let mut button = div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .h(px(30.))
+        .px(px(10.))
+        .rounded_full()
+        .cursor_pointer()
+        .bg(settings_accent())
+        .border_1()
+        .border_color(settings_accent())
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(settings_accent_ink())
+        .hover(|style| style.bg(primary_hover()).border_color(primary_hover()))
+        .active(|style| style.bg(primary_active()).border_color(primary_active()));
+    if let Some(path) = icon_path {
+        button = button.child(settings_icon(path, 13., settings_accent_ink()));
+    }
+    button.child(text.into())
+}
+
+/// Botón fantasma del panel para acciones discretas.
+pub fn settings_ghost_button(
+    id: impl Into<ElementId>,
+    icon_path: Option<&'static str>,
+    text: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let mut button = div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .h(px(28.))
+        .px(px(9.))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .bg(settings_ghost())
+        .border_1()
+        .border_color(settings_card_border())
+        .text_xs()
+        .text_color(settings_muted())
+        .hover(|style| style.text_color(settings_text()))
+        .active(|style| style.bg(settings_selected()));
+    if let Some(path) = icon_path {
+        button = button.child(settings_icon(path, 12., settings_muted()));
+    }
+    button.child(text.into())
+}
+
+/// Botón cuadrado de icono (pasos −/+).
+pub fn settings_icon_button(id: impl Into<ElementId>, icon_path: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .w(px(30.))
+        .h(px(30.))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .bg(settings_ghost())
+        .border_1()
+        .border_color(settings_card_border())
+        .text_color(settings_muted())
+        .hover(|style| style.text_color(settings_text()))
+        .active(|style| style.bg(settings_selected()))
+        .child(settings_icon(icon_path, 14., settings_muted()))
+}
+
+/// Botón de peligro a ancho completo (salir): borde y texto en rojo.
+pub fn settings_danger_button(
+    id: impl Into<ElementId>,
+    icon_path: Option<&'static str>,
+    text: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let mut button = div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .w_full()
+        .h(px(34.))
+        .rounded(px(10.))
+        .cursor_pointer()
+        .bg(rgba(0x00000000))
+        .border_1()
+        .border_color(settings_danger_border())
+        .text_sm()
+        .text_color(danger())
+        .hover(|style| style.bg(settings_danger_bg()))
+        .active(|style| style.bg(settings_danger_bg()));
+    if let Some(path) = icon_path {
+        button = button.child(settings_icon(path, 13., danger()));
+    }
+    button.child(text.into())
+}
+
+/// Contenedor del control segmentado.
+pub fn settings_segmented() -> Div {
+    div()
+        .flex()
+        .flex_row()
+        .gap(px(2.))
+        .p(px(2.))
+        .rounded(px(10.))
+        .bg(settings_ghost())
+        .border_1()
+        .border_color(settings_card_border())
+}
+
+/// Segmento del control segmentado.
+pub fn settings_segment(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    selected: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(28.))
+        .rounded(px(8.))
+        .cursor_pointer()
+        .bg(if selected {
+            settings_accent()
+        } else {
+            rgba(0x00000000)
+        })
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if selected {
+            settings_accent_ink()
+        } else {
+            settings_muted()
+        })
+        .when(!selected, |element| {
+            element.hover(|style| style.text_color(settings_text()))
+        })
+        .active(|style| style.bg(settings_selected()))
+        .child(text.into())
+}
+
+/// Medidor de nivel con el umbral dibujado sobre la barra: pista tenue,
+/// relleno claro (o éxito al hablar) y rayita ámbar con punto arriba.
+pub fn settings_meter(fill: f32, threshold: f32, speaking: bool) -> Div {
+    div()
+        .relative()
+        .w_full()
+        .h(px(14.))
+        .child(
+            div()
+                .absolute()
+                .inset(px(0.))
+                .my(px(3.))
+                .rounded_full()
+                .bg(settings_selected())
+                .overflow_hidden()
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(0.))
+                        .top(px(0.))
+                        .bottom(px(0.))
+                        .w(relative(fill.clamp(0., 1.)))
+                        .rounded_full()
+                        .bg(if speaking { success() } else { settings_text() }),
+                ),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(0.))
+                .bottom(px(0.))
+                .w(px(2.))
+                .ml(px(-1.))
+                .left(relative(threshold.clamp(0., 1.)))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(0.))
+                        .left(px(-2.))
+                        .w(px(6.))
+                        .h(px(6.))
+                        .rounded_full()
+                        .bg(warning()),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(0.))
+                        .bottom(px(0.))
+                        .left(px(2.))
+                        .w(px(2.))
+                        .rounded_full()
+                        .bg(warning()),
+                ),
+        )
+}
+
+/// Valor numérico compacto del panel.
+pub fn settings_value_badge(text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_1()
+        .h(px(30.))
+        .rounded(px(9.))
+        .bg(settings_ghost())
+        .border_1()
+        .border_color(settings_card_border())
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(settings_text())
+        .child(text.into())
+}
+
+/// Separador de 1 px del panel.
+pub fn settings_divider() -> Div {
+    div().h(px(1.)).w_full().bg(settings_line())
+}
+
+/// Texto principal de un control del panel.
+pub fn settings_label(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_sm()
+        .text_color(settings_text())
+        .child(text.into())
+}
+
+/// Texto de apoyo del panel.
+pub fn settings_hint(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_xs()
+        .text_color(settings_faint())
+        .child(text.into())
+}
+
+/// Micro etiqueta en mayúsculas del panel.
+pub fn settings_panel_label(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_xs()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(settings_faint())
+        .child(text.into().to_uppercase())
+}

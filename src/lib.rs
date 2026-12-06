@@ -4,6 +4,7 @@
 //! piezas compartidas. El binario (`src/main.rs`) solo arranca la aplicación.
 
 pub mod app;
+pub mod assets;
 pub mod features;
 pub mod shared;
 pub mod win32;

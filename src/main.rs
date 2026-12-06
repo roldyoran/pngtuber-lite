@@ -15,13 +15,15 @@ use pngtuber_lite::features::settings::{Paths, Settings};
 use pngtuber_lite::window;
 
 fn main() {
-    gpui_kit::application().run(|cx| {
-        gpui_kit::init(cx);
+    gpui_kit::application()
+        .with_assets(pngtuber_lite::assets::Embedded)
+        .run(|cx| {
+            gpui_kit::init(cx);
 
-        let paths = Paths::discover();
-        let settings = Settings::load(&paths);
+            let paths = Paths::discover();
+            let settings = Settings::load(&paths);
 
-        let state = cx.new(|cx| AppState::new(cx, paths, settings));
-        let _ = window::open_main(state, cx);
-    });
+            let state = cx.new(|cx| AppState::new(cx, paths, settings));
+            let _ = window::open_main(state, cx);
+        });
 }

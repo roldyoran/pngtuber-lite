@@ -20,7 +20,6 @@ use gpui_kit::*;
 use crate::app::AppState;
 use crate::features::audio::AudioStatus;
 use crate::features::audio::Vad;
-use crate::features::audio::devices::DeviceEntry;
 use crate::features::avatar::{self, AvatarSlot};
 use crate::features::settings::{Settings, StageBackground, StageSettings};
 use crate::shared::ui;
@@ -35,6 +34,12 @@ const METER_IDLE_FRAME: Duration = Duration::from_millis(500);
 /// Tamaño base del avatar a escala 1.0, en píxeles lógicos.
 const AVATAR_BASE: f32 = 320.0;
 
+/// Índices de los cuatro grupos del panel (variante B · Áreas).
+const GROUP_AVATAR: usize = 0;
+const GROUP_AUDIO: usize = 1;
+const GROUP_SCENE: usize = 2;
+const GROUP_APP: usize = 3;
+
 pub struct SettingsView {
     state: Entity<AppState>,
     right_scroll: ScrollHandle,
@@ -47,6 +52,8 @@ pub struct SettingsView {
     /// La interfaz flota sobre el escenario. Oculta, solo queda el avatar
     /// para que OBS capture únicamente al personaje.
     show_ui: bool,
+    /// Avatar, Audio, Escena, Aplicación. Estado de UI: no se persiste.
+    groups: [bool; 4],
     /// Campo hexadecimal del fondo personalizado (Input base, sin
     /// componentes): al escribir un color válido se aplica al fondo como
     /// Personalizado al instante.
@@ -73,13 +80,12 @@ impl SettingsView {
             let mut state = InputState::new(window, cx)
                 .placeholder("#RRGGBB")
                 .default_value(initial_hex);
-            // Estilo oscuro propio (sin tema del kit): texto claro sobre
-            // pozo oscuro para que combine con el panel flotante.
+            // Estilo del panel Zinc: texto claro sobre pozo translúcido.
             state.set_editor_style(InputEditorStyle {
-                foreground: Hsla::from(ui::fg()),
-                background: Hsla::from(ui::muted_bg()),
-                border: Hsla::from(ui::border()),
-                caret: Hsla::from(ui::fg()),
+                foreground: Hsla::from(ui::settings_text()),
+                background: Hsla::from(ui::settings_well()),
+                border: Hsla::from(ui::settings_card_border()),
+                caret: Hsla::from(ui::settings_text()),
                 ..Default::default()
             });
             state
@@ -137,11 +143,65 @@ impl SettingsView {
             avatar_drag: None,
             show_help: false,
             show_ui: true,
+            groups: {
+                // En el primer arranque se abre Avatar; cuando ya hay dos
+                // PNG, se abre Audio. No se persiste: es estado de UI.
+                let settings = &state.read(cx).settings;
+                let has_avatars =
+                    settings.avatar.closed.is_some() && settings.avatar.open.is_some();
+                [!has_avatars, has_avatars, false, false]
+            },
             hex_input,
             observed,
             hex_sub,
             ticker,
         }
+    }
+
+    fn toggle_group(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(open) = self.groups.get_mut(index) {
+            *open = !*open;
+            cx.notify();
+        }
+    }
+
+    fn avatar_summary(settings: &Settings) -> (String, Option<Rgba>) {
+        let count = settings.avatar.closed.is_some() as u8 + settings.avatar.open.is_some() as u8;
+        match count {
+            2 => ("2 PNG · cerrada y abierta".into(), Some(ui::success())),
+            1 => ("1 de 2 PNG".into(), Some(ui::warning())),
+            _ => ("Sin PNG · elegí dos".into(), Some(ui::warning())),
+        }
+    }
+
+    fn audio_summary(settings: &Settings, status: &AudioStatus) -> (String, Option<Rgba>) {
+        if !settings.audio.enabled {
+            return ("Detección desactivada".into(), None);
+        }
+        match status {
+            AudioStatus::Running(name) => (
+                format!("{name} · {}/100", settings.audio.sensitivity),
+                Some(ui::success()),
+            ),
+            AudioStatus::Starting => ("Conectando…".into(), Some(ui::warning())),
+            AudioStatus::Error(_) => ("Error de micrófono".into(), Some(ui::danger())),
+            AudioStatus::Stopped => ("Micrófono apagado".into(), None),
+        }
+    }
+
+    fn scene_summary(settings: &Settings) -> (String, Option<Rgba>) {
+        (
+            format!(
+                "{} · {}",
+                settings.stage.background.title(),
+                if settings.stage.show_grid {
+                    "rejilla"
+                } else {
+                    "sin rejilla"
+                }
+            ),
+            None,
+        )
     }
 
     /// Suaviza la caída de los medidores; las subidas se ven al instante.
@@ -564,39 +624,21 @@ impl SettingsView {
     }
 
     fn right_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (settings, mouth_open, status, audio_error, devices, devices_error, storage_error) = {
-            let state = self.state.read(cx);
-            (
-                state.settings.clone(),
-                state.mouth_open,
-                state.audio_status.clone(),
-                state.audio_error.clone(),
-                state.devices.clone(),
-                state.devices_error.clone(),
-                state.storage_error.clone(),
-            )
-        };
+        let settings = self.state.read(cx).settings.clone();
+        let storage_error = self.state.read(cx).storage_error.clone();
 
-        let mut sections = div()
+        let mut body = div()
             .flex()
             .flex_col()
-            .gap_6()
-            .w_full()
-            .p(px(16.))
-            .child(self.state_section(&settings, cx))
-            .child(Self::audio_section(
-                &settings,
-                &devices,
-                devices_error.as_deref(),
-                &status,
-                audio_error.as_deref(),
-                cx,
-            ))
-            .child(self.sensitivity_section(&settings, &status, mouth_open, cx))
-            .child(self.scene_section(&settings, cx))
-            .child(self.interface_section(cx));
+            .gap_2()
+            .p(px(9.))
+            .child(self.avatar_group(&settings, cx))
+            .child(self.audio_group(&settings, cx))
+            .child(self.scene_group(&settings, cx))
+            .child(self.app_group(cx));
+
         if let Some(message) = storage_error {
-            sections = sections.child(div().text_xs().text_color(ui::danger()).child(message));
+            body = body.child(div().text_xs().text_color(ui::danger()).child(message));
         }
 
         div()
@@ -606,136 +648,280 @@ impl SettingsView {
             .right(px(12.))
             .bottom(px(12.))
             .w(px(320.))
-            .rounded_lg()
-            .bg(ui::panel_float())
+            .rounded(px(18.))
+            .bg(ui::settings_panel())
             .border_1()
-            .border_color(ui::border())
+            .border_color(ui::settings_panel_border())
             .overflow_hidden()
             .child(
                 div()
-                    .id("right-panel-body")
-                    .w_full()
+                    .flex()
+                    .flex_col()
                     .h_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.right_scroll)
-                    .child(sections),
+                    .child(self.panel_header())
+                    .child(
+                        div()
+                            .id("right-panel-body")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.right_scroll)
+                            .child(body),
+                    ),
             )
     }
 
-    /// Estado #1: las dos imágenes que se alternan al hablar, con miniatura.
-    fn state_section(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
-        let (closed_thumb, open_thumb) = {
-            let state = self.state.read(cx);
-            (state.avatar_closed.clone(), state.avatar_open.clone())
-        };
-
-        ui::section(
-            "Estado #1",
-            "Boca cerrada y abierta. Clic en Elegir para cambiar cada PNG.",
-        )
-        .child(
-            ui::card()
-                .p(px(6.))
-                .child(Self::avatar_row(
-                    AvatarSlot::Closed,
-                    settings.avatar.closed.as_deref(),
-                    closed_thumb,
-                    cx,
-                ))
-                .child(ui::divider())
-                .child(Self::avatar_row(
-                    AvatarSlot::Open,
-                    settings.avatar.open.as_deref(),
-                    open_thumb,
-                    cx,
-                )),
-        )
-    }
-
-    fn avatar_thumb(image: Option<std::sync::Arc<Image>>) -> Div {
-        let mut box_ = div()
+    fn panel_header(&self) -> Div {
+        div()
             .flex()
+            .flex_row()
             .items_center()
-            .justify_center()
-            .w(px(40.))
-            .h(px(40.))
-            .rounded_md()
-            .bg(ui::muted_bg())
-            .border_1()
-            .border_color(ui::border())
-            .overflow_hidden();
-        if let Some(image) = image {
-            box_ = box_.child(
-                img(image)
-                    .w(px(36.))
-                    .h(px(36.))
-                    .object_fit(ObjectFit::Contain),
-            );
-        } else {
-            box_ = box_.child(div().text_xs().text_color(ui::faint()).child("PNG"));
-        }
-        box_
-    }
-
-    fn avatar_row(
-        slot: AvatarSlot,
-        current: Option<&str>,
-        thumb: Option<std::sync::Arc<Image>>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let file = current
-            .map(|path| path.rsplit('/').next().unwrap_or(path).to_string())
-            .unwrap_or_else(|| "Sin imagen".to_string());
-        let pick_id = match slot {
-            AvatarSlot::Closed => "pick-closed",
-            AvatarSlot::Open => "pick-open",
-        };
-
-        ui::row()
+            .gap_2()
+            .px(px(10.))
+            .py(px(9.))
+            .border_b_1()
+            .border_color(ui::settings_line())
             .child(
                 div()
                     .flex()
-                    .flex_row()
                     .items_center()
-                    .gap_3()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Self::avatar_thumb(thumb))
+                    .justify_center()
+                    .w(px(28.))
+                    .h(px(28.))
+                    .rounded(px(8.))
+                    .bg(ui::settings_accent())
+                    .text_sm()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(ui::settings_accent_ink())
+                    .child("P"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ui::settings_text())
+                            .child("Ajustes"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(ui::settings_faint())
+                            .child("Se guarda solo"),
+                    ),
+            )
+            .child(div().flex_1())
+            .child(ui::settings_panel_label("4 áreas"))
+    }
+
+    fn avatar_group(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let open = self.groups[GROUP_AVATAR];
+        let (summary, dot) = Self::avatar_summary(settings);
+
+        let mut group = ui::settings_group().child(
+            ui::settings_group_header(
+                "group-avatar",
+                "icons/photo.svg",
+                "Avatar",
+                summary,
+                dot,
+                open,
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.toggle_group(GROUP_AVATAR, cx);
+                }),
+            ),
+        );
+
+        if open {
+            group = group.child(ui::settings_group_body().child(self.avatar_body(settings, cx)));
+        }
+        group
+    }
+
+    fn audio_group(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let status = self.state.read(cx).audio_status.clone();
+        let open = self.groups[GROUP_AUDIO];
+        let (summary, dot) = Self::audio_summary(settings, &status);
+
+        let mut group = ui::settings_group().child(
+            ui::settings_group_header(
+                "group-audio",
+                "icons/microphone.svg",
+                "Audio",
+                summary,
+                dot,
+                open,
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.toggle_group(GROUP_AUDIO, cx);
+                }),
+            ),
+        );
+
+        if open {
+            group = group.child(
+                ui::settings_group_body()
+                    .child(self.mic_block(settings, cx))
+                    .child(ui::settings_divider())
+                    .child(self.sensitivity_block(settings, &status, cx)),
+            );
+        }
+        group
+    }
+
+    fn scene_group(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let open = self.groups[GROUP_SCENE];
+        let (summary, dot) = Self::scene_summary(settings);
+
+        let mut group = ui::settings_group().child(
+            ui::settings_group_header(
+                "group-scene",
+                "icons/palette.svg",
+                "Escena",
+                summary,
+                dot,
+                open,
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.toggle_group(GROUP_SCENE, cx);
+                }),
+            ),
+        );
+
+        if open {
+            group = group.child(ui::settings_group_body().child(self.scene_body(settings, cx)));
+        }
+        group
+    }
+
+    fn app_group(&self, cx: &mut Context<Self>) -> Div {
+        let open = self.groups[GROUP_APP];
+
+        let mut group = ui::settings_group().child(
+            ui::settings_group_header(
+                "group-app",
+                "icons/layout-sidebar.svg",
+                "Aplicación",
+                "Interfaz y salida".to_string(),
+                None,
+                open,
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.toggle_group(GROUP_APP, cx);
+                }),
+            ),
+        );
+
+        if open {
+            group = group.child(
+                ui::settings_group_body()
+                    .child(
+                        ui::settings_ghost_button(
+                            "hide-ui-panel",
+                            Some("icons/eye-off.svg"),
+                            "Ocultar interfaz",
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_ui(cx)),
+                        ),
+                    )
+                    .child(ui::settings_hint(
+                        "Clic derecho en el escenario también la oculta o la muestra.",
+                    ))
+                    .child(ui::settings_divider())
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap_1()
-                            .min_w_0()
-                            .child(ui::label(slot.title()))
+                            .gap_2()
+                            .p(px(8.))
+                            .rounded(px(10.))
+                            .bg(ui::settings_danger_bg())
+                            .border_1()
+                            .border_color(ui::settings_danger_border())
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(ui::faint())
-                                    .truncate()
-                                    .child(file),
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(ui::danger())
+                                    .child("CERRAR LA APLICACIÓN"),
+                            )
+                            .child(
+                                ui::settings_danger_button(
+                                    "quit-app",
+                                    Some("icons/power.svg"),
+                                    "Salir de la app",
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|_, _: &MouseDownEvent, _, cx| cx.quit()),
+                                ),
                             ),
                     ),
-            )
-            .child(ui::button(pick_id, "Elegir").on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _window, cx| this.pick_png(slot, cx)),
+            );
+        }
+        group
+    }
+
+    fn avatar_body(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let (closed_thumb, open_thumb) = {
+            let state = self.state.read(cx);
+            (state.avatar_closed.clone(), state.avatar_open.clone())
+        };
+        div()
+            .flex()
+            .flex_col()
+            .child(Self::avatar_row(
+                AvatarSlot::Closed,
+                settings.avatar.closed.as_deref(),
+                closed_thumb,
+                cx,
+            ))
+            .child(ui::settings_divider())
+            .child(Self::avatar_row(
+                AvatarSlot::Open,
+                settings.avatar.open.as_deref(),
+                open_thumb,
+                cx,
             ))
     }
 
-    fn audio_section(
-        settings: &Settings,
-        devices: &[DeviceEntry],
-        devices_error: Option<&str>,
-        status: &AudioStatus,
-        audio_error: Option<&str>,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn mic_block(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let (devices, devices_error, audio_error, status) = {
+            let state = self.state.read(cx);
+            (
+                state.devices.clone(),
+                state.devices_error.clone(),
+                state.audio_error.clone(),
+                state.audio_status.clone(),
+            )
+        };
         let enabled = settings.audio.enabled;
 
-        let mut device_list = div().flex().flex_col().p(px(6.));
-        device_list = device_list.child(Self::device_row(
-            "device-default".to_string(),
+        let (status_text, status_color) = match &status {
+            AudioStatus::Stopped => ("Micrófono apagado".to_string(), ui::settings_faint()),
+            AudioStatus::Starting => ("Conectando…".to_string(), ui::warning()),
+            AudioStatus::Running(name) => (name.clone(), ui::success()),
+            AudioStatus::Error(message) => (message.clone(), ui::danger()),
+        };
+
+        let mut list = div().flex().flex_col();
+        list = list.child(Self::settings_device_entry(
+            "device-default",
             None,
             "Predeterminado del sistema".to_string(),
             settings.audio.device_id.is_none(),
@@ -743,8 +929,8 @@ impl SettingsView {
         ));
         for (index, entry) in devices.iter().take(MAX_DEVICE_ROWS).enumerate() {
             let selected = settings.audio.device_id.as_deref() == Some(entry.id.as_str());
-            device_list = device_list.child(Self::device_row(
-                format!("device-{index}"),
+            list = list.child(Self::settings_device_entry(
+                ("device", index),
                 Some(entry.id.clone()),
                 entry.name.clone(),
                 selected,
@@ -752,12 +938,12 @@ impl SettingsView {
             ));
         }
         if devices.is_empty() {
-            device_list = device_list.child(
+            list = list.child(
                 div()
-                    .px(px(10.))
-                    .py(px(8.))
+                    .px(px(8.))
+                    .py(px(6.))
                     .text_xs()
-                    .text_color(ui::faint())
+                    .text_color(ui::settings_faint())
                     .child(if devices_error.is_some() {
                         "No se encontraron micrófonos."
                     } else {
@@ -766,31 +952,19 @@ impl SettingsView {
             );
         }
 
-        let (status_text, status_color) = match status {
-            AudioStatus::Stopped => ("Detección desactivada".to_string(), ui::faint()),
-            AudioStatus::Starting => ("Conectando con el micrófono…".to_string(), ui::warning()),
-            AudioStatus::Running(name) => (name.clone(), ui::success()),
-            AudioStatus::Error(message) => (message.clone(), ui::danger()),
-        };
-
-        let mut card = ui::card()
+        let mut block = div()
+            .flex()
+            .flex_col()
+            .gap_2()
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .gap_4()
-                    .p(px(16.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(ui::label("Micrófono"))
-                            .child(ui::hint("Abre la boca cuando superas el umbral.")),
-                    )
-                    .child(ui::switch("audio-enabled", enabled).on_mouse_down(
+                    .gap_2()
+                    .child(ui::settings_sub_label("icons/microphone.svg", "Micrófono"))
+                    .child(ui::settings_switch("audio-enabled", enabled).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _: &MouseDownEvent, _, cx| {
                             let next = !this.state.read(cx).settings.audio.enabled;
@@ -800,103 +974,117 @@ impl SettingsView {
                         }),
                     )),
             )
-            .child(ui::divider())
-            .child(device_list)
-            .child(ui::divider())
+            .child(list)
+            .child(ui::settings_divider())
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .px(px(16.))
-                    .py(px(12.))
+                    .gap_2()
                     .child(
                         div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .min_w_0()
-                            .child(ui::status_dot(status_color))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(status_color)
-                                    .child(status_text),
-                            ),
+                            .flex_shrink_0()
+                            .w(px(5.))
+                            .h(px(5.))
+                            .rounded_full()
+                            .bg(status_color),
                     )
                     .child(
-                        ui::ghost_button("refresh-devices", "Actualizar").on_mouse_down(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .text_color(status_color)
+                            .child(status_text),
+                    )
+                    .child(
+                        ui::settings_ghost_button(
+                            "refresh-devices",
+                            Some("icons/refresh.svg"),
+                            "Actualizar",
+                        )
+                        .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, _, cx| this.refresh_devices(cx)),
+                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                this.refresh_devices(cx);
+                            }),
                         ),
                     ),
             );
 
         if let Some(message) = audio_error {
-            card = card.child(ui::notice(message.to_string(), ui::warning()).child(
-                ui::ghost_button("dismiss-audio-error", "Descartar").on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.update_state(cx, |state| state.clear_audio_error());
-                    }),
-                ),
-            ));
+            block = block.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(ui::warning())
+                            .child(message),
+                    )
+                    .child(
+                        ui::settings_ghost_button("dismiss-audio-error", None, "Descartar")
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                    this.update_state(cx, |state| state.clear_audio_error());
+                                }),
+                            ),
+                    ),
+            );
         }
 
         if let Some(message) = devices_error {
-            card = card.child(ui::notice(message.to_string(), ui::danger()));
+            block = block.child(div().text_xs().text_color(ui::danger()).child(message));
         }
 
         if devices.len() > MAX_DEVICE_ROWS {
             let hidden = devices.len() - MAX_DEVICE_ROWS;
-            card = card.child(
+            block = block.child(
                 div()
-                    .px(px(16.))
-                    .pb(px(12.))
                     .text_xs()
-                    .text_color(ui::faint())
+                    .text_color(ui::settings_faint())
                     .child(format!("{hidden} micrófonos más no listados")),
             );
         }
 
-        ui::section("Micrófono", "Entrada de voz y dispositivo.").child(card)
+        block
     }
 
-    fn device_row(
-        row_id: String,
+    fn settings_device_entry(
+        row_id: impl Into<ElementId>,
         id: Option<String>,
         name: String,
         selected: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        ui::list_row(row_id, selected)
+        ui::settings_device_row(row_id, selected)
+            .child(ui::settings_radio(selected))
             .child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
                     .flex_1()
                     .min_w_0()
-                    .child(ui::radio(selected))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .text_color(if selected { ui::fg() } else { ui::muted() })
-                            .child(name),
-                    ),
+                    .truncate()
+                    .text_sm()
+                    .text_color(if selected {
+                        ui::settings_text()
+                    } else {
+                        ui::settings_muted()
+                    })
+                    .child(name),
             )
             .child(if selected {
-                ui::chip("ACTIVO", ui::success())
+                ui::settings_check(ui::settings_accent())
             } else {
-                div()
+                // Espacio reservado para alinear con la fila elegida.
+                div().w(px(13.)).h(px(13.))
             })
             .on_mouse_down(
                 MouseButton::Left,
@@ -907,13 +1095,13 @@ impl SettingsView {
             )
     }
 
-    fn sensitivity_section(
+    fn sensitivity_block(
         &self,
         settings: &Settings,
         status: &AudioStatus,
-        mouth_open: bool,
         cx: &mut Context<Self>,
     ) -> Div {
+        let mouth_open = self.state.read(cx).mouth_open;
         let value = settings.audio.sensitivity;
         let threshold = Vad::threshold_db(value);
         let running = matches!(status, AudioStatus::Running(_));
@@ -930,332 +1118,336 @@ impl SettingsView {
         };
         let (state_text, state_color) = match status {
             AudioStatus::Running(_) if mouth_open => ("HABLANDO", ui::success()),
-            AudioStatus::Running(_) => ("SILENCIO", ui::faint()),
+            AudioStatus::Running(_) => ("SILENCIO", ui::settings_faint()),
             AudioStatus::Starting => ("CONECTANDO", ui::warning()),
             AudioStatus::Error(_) => ("ERROR", ui::danger()),
-            AudioStatus::Stopped => ("APAGADO", ui::faint()),
+            AudioStatus::Stopped => ("APAGADO", ui::settings_faint()),
         };
 
         let lower = value.saturating_sub(5);
         let higher = value.saturating_add(5).min(100);
 
-        let mut presets = ui::segmented();
+        let mut presets = ui::settings_segmented();
         for (label, preset) in [("Baja", 25_u8), ("Media", 55), ("Alta", 80)] {
             presets = presets.child(
-                ui::segment(("preset", preset as usize), label, value == preset).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        this.update_state(cx, move |state| state.set_sensitivity(preset));
-                    }),
-                ),
+                ui::settings_segment(("preset", preset as usize), label, value == preset)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            this.update_state(cx, move |state| state.set_sensitivity(preset));
+                        }),
+                    ),
             );
         }
 
-        ui::section(
-            "Sensibilidad",
-            "El umbral marca el punto exacto en que se abre la boca.",
-        )
-        .child(
-            ui::card().child(
-                ui::card_body()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(if mouth_open {
-                                        ui::success()
-                                    } else {
-                                        ui::fg()
-                                    })
-                                    .child(db_text),
-                            )
-                            .child(ui::chip(state_text, state_color)),
-                    )
-                    .child(ui::meter(level, threshold_fraction, mouth_open))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(ui::hint("−60 dB"))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(ui::status_dot(ui::warning()))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(ui::warning())
-                                            .child(format!("Umbral {}", format_db(threshold))),
-                                    ),
-                            )
-                            .child(ui::hint("0 dB")),
-                    )
-                    .child(ui::divider())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(ui::icon_button("sensitivity-down", "−").on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                            this.update_state(cx, move |state| {
-                                                state.set_sensitivity(lower);
-                                            });
-                                        }),
-                                    ))
-                                    .child(ui::value_badge(format!("{value} / 100")))
-                                    .child(ui::icon_button("sensitivity-up", "+").on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                            this.update_state(cx, move |state| {
-                                                state.set_sensitivity(higher);
-                                            });
-                                        }),
-                                    )),
-                            ),
-                    )
-                    .child(presets)
-                    .child(ui::hint(
-                        "Hablá y mirá el medidor: se llena en verde y la boca se abre al pasar el umbral.",
-                    )),
-            ),
-        )
-    }
-
-    fn scene_section(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
-        let background = settings.stage.background;
-        let show_grid = settings.stage.show_grid;
-        // Aviso visible: si el texto no es un hexadecimal válido se muestra
-        // en rojo, sin aplicar el fondo. Acepta con o sin `#`.
-        let hex_text = self.hex_input.read(cx).value().to_string();
-        let hex_empty = hex_text.trim().is_empty();
-        let hex_valid = parse_hex_color(&hex_text).is_some();
-        let hex_error = if !hex_empty && !hex_valid {
-            div()
-                .text_xs()
-                .text_color(ui::danger())
-                .child("Ese texto no es un color válido. Usá 6 dígitos en hexadecimal, con o sin #, por ejemplo #00B140 o 00B140.")
-        } else {
-            div()
-        };
-
-        let mut bg_list = div()
+        div()
             .flex()
             .flex_col()
-            .rounded_md()
-            .border_1()
-            .border_color(ui::border())
-            .overflow_hidden();
-        for option in StageBackground::ALL {
-            bg_list = bg_list.child(Self::background_row(
-                option,
-                background == option,
-                &settings.stage,
-                cx,
-            ));
-        }
-
-        ui::section(
-            "Escena",
-            "Fondo para chroma en OBS, rejilla y encuadre del avatar.",
-        )
-        .child(
-            ui::card().child(
-                ui::card_body()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(ui::label("Fondo del escenario"))
-                            .child(bg_list)
-                            .child(ui::hint(
-                                "Verde, azul, magenta y personalizado se recortan con Chroma Key.",
-                            )),
-                    )
-                    .child(ui::divider())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(ui::label("Color personalizado (hexadecimal)"))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_3()
-                                    .child(
-                                        div()
-                                            .w(px(40.))
-                                            .h(px(40.))
-                                            .flex_shrink_0()
-                                            .rounded_md()
-                                            .border_1()
-                                            .border_color(ui::border())
-                                            .bg(rgb(custom_hex(&settings.stage))),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .h(px(32.))
-                                            .px(px(10.))
-                                            .flex()
-                                            .items_center()
-                                            .bg(ui::muted_bg())
-                                            .border_1()
-                                            .border_color(ui::border())
-                                            .rounded_md()
-                                            .child(Input::new(&self.hex_input)),
-                                    ),
-                            )
-                            .child(ui::hint(
-                                "Ingresá el color en hexadecimal, con o sin #, por ejemplo #00B140 o 00B140. Al escribir un color válido, el fondo cambia a Personalizado automáticamente.",
-                            ))
-                            .child(hex_error),
-                    )
-                    .child(ui::divider())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(ui::label("Rejilla"))
-                                    .child(ui::hint("Guía para centrar al avatar.")),
-                            )
-                            .child(ui::switch("show-grid", show_grid).on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                    let next = !this.state.read(cx).settings.stage.show_grid;
-                                    this.update_state(cx, move |state| {
-                                        state.set_show_grid(next);
-                                    });
-                                }),
-                            )),
-                    )
-                    .child(ui::divider())
-                    .child(
-                        ui::button("reset-view", "Centrar avatar")
-                            .w_full()
-                            .justify_center()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                    this.update_state(cx, |state| state.reset_avatar_view());
-                                }),
-                            ),
-                    )
-                    .child(ui::hint("Arrastrá el avatar en el escenario para moverlo.")),
-            ),
-        )
-    }
-
-    /// Ocultar la interfaz y salir: lo que deja solo al personaje en OBS.
-    fn interface_section(&self, cx: &mut Context<Self>) -> Div {
-        ui::section("Interfaz", "Oculta para que OBS capture solo al personaje.").child(
-            ui::card().child(
-                ui::card_body()
-                    .child(
-                        ui::button("hide-ui-panel", "Ocultar interfaz")
-                            .w_full()
-                            .justify_center()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_ui(cx)),
-                            ),
-                    )
-                    .child(ui::hint(
-                        "Clic derecho en el escenario también la oculta o la muestra.",
-                    ))
-                    .child(ui::divider())
-                    .child(
-                        ui::destructive_button("quit-app", "Salir de la app")
-                            .w_full()
-                            .justify_center()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.quit()),
-                            ),
-                    ),
-            ),
-        )
-    }
-
-    /// Fila del selector de fondo: muestra, nombre y estado. En lista
-    /// vertical no hay textos que se rompan por ancho.
-    fn background_row(
-        option: StageBackground,
-        selected: bool,
-        stage: &StageSettings,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        ui::list_row(("bg-row", option as usize), selected)
+            .gap_2()
+            .child(ui::settings_sub_label(
+                "icons/wave-sine.svg",
+                "Sensibilidad",
+            ))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_3()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Self::background_dot(option, stage))
+                    .justify_between()
+                    .gap_2()
                     .child(
                         div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .text_color(if selected { ui::fg() } else { ui::muted() })
-                            .child(option.title()),
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if mouth_open {
+                                ui::success()
+                            } else {
+                                ui::settings_text()
+                            })
+                            .child(db_text),
+                    )
+                    .child(ui::chip(state_text, state_color)),
+            )
+            .child(ui::settings_meter(level, threshold_fraction, mouth_open))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(ui::settings_hint("−60 dB"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(div().w(px(5.)).h(px(5.)).rounded_full().bg(ui::warning()))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(ui::warning())
+                                    .child(format!("Umbral {}", format_db(threshold))),
+                            ),
+                    )
+                    .child(ui::settings_hint("0 dB")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        ui::settings_icon_button("sensitivity-down", "icons/minus.svg")
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                    this.update_state(cx, move |state| {
+                                        state.set_sensitivity(lower);
+                                    });
+                                }),
+                            ),
+                    )
+                    .child(ui::settings_value_badge(format!("{value} / 100")))
+                    .child(
+                        ui::settings_icon_button("sensitivity-up", "icons/plus.svg").on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                this.update_state(cx, move |state| {
+                                    state.set_sensitivity(higher);
+                                });
+                            }),
+                        ),
                     ),
             )
-            .child(if selected {
-                ui::chip("ACTIVO", ui::success())
-            } else {
+            .child(presets)
+            .child(ui::settings_hint(
+                "Hablá y mirá el medidor: se llena y la boca se abre al pasar el umbral.",
+            ))
+    }
+
+    fn scene_body(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let background = settings.stage.background;
+        let show_grid = settings.stage.show_grid;
+        let hex_text = self.hex_input.read(cx).value().to_string();
+        let hex_empty = hex_text.trim().is_empty();
+        let hex_valid = parse_hex_color(&hex_text).is_some();
+        let hex_error = if !hex_empty && !hex_valid {
+            div().text_xs().text_color(ui::danger()).child(
+                "Ese texto no es un color válido. Usá 6 dígitos en hexadecimal, con o sin #, por ejemplo #00B140 o 00B140.",
+            )
+        } else {
+            div()
+        };
+
+        let mut grid = div().flex().flex_col().gap_2();
+        for pair in StageBackground::ALL.chunks(2) {
+            let mut row = div().flex().flex_row().gap_2();
+            for option in pair {
+                row = row.child(
+                    Self::background_tile(*option, background == *option, &settings.stage, cx)
+                        .flex_1(),
+                );
+            }
+            grid = grid.child(row);
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
                 div()
-            })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                    this.update_state(cx, move |state| {
-                        state.set_stage_background(option);
-                    });
-                }),
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(ui::settings_label("Fondo del escenario"))
+                    .child(grid)
+                    .child(ui::settings_hint(
+                        "Verde, azul, magenta y personalizado se recortan con Chroma Key.",
+                    )),
+            )
+            .child(ui::settings_divider())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(ui::settings_sub_label(
+                        "icons/color-picker.svg",
+                        "Color personalizado (hexadecimal)",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .w(px(32.))
+                                    .h(px(32.))
+                                    .rounded(px(8.))
+                                    .border_1()
+                                    .border_color(ui::settings_card_border())
+                                    .bg(rgb(custom_hex(&settings.stage))),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(32.))
+                                    .px(px(10.))
+                                    .flex()
+                                    .items_center()
+                                    .bg(ui::settings_well())
+                                    .border_1()
+                                    .border_color(ui::settings_card_border())
+                                    .rounded(px(9.))
+                                    .child(Input::new(&self.hex_input)),
+                            ),
+                    )
+                    .child(ui::settings_hint(
+                        "Ingresá el color en hexadecimal, con o sin #, por ejemplo #00B140 o 00B140. Al escribir un color válido, el fondo cambia a Personalizado automáticamente.",
+                    ))
+                    .child(hex_error),
+            )
+            .child(ui::settings_divider())
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div().flex().flex_col().gap(px(1.)).child(ui::settings_label("Rejilla")).child(
+                            ui::settings_hint("Guía para centrar al avatar."),
+                        ),
+                    )
+                    .child(ui::settings_switch("show-grid", show_grid).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                            let next = !this.state.read(cx).settings.stage.show_grid;
+                            this.update_state(cx, move |state| {
+                                state.set_show_grid(next);
+                            });
+                        }),
+                    )),
+            )
+            .child(ui::settings_divider())
+            .child(
+                ui::settings_button(
+                    "reset-view",
+                    Some("icons/crosshair.svg"),
+                    "Centrar avatar",
+                )
+                .w_full()
+                .justify_center()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.update_state(cx, |state| state.reset_avatar_view());
+                    }),
+                ),
+            )
+            .child(ui::settings_hint(
+                "Arrastrá el avatar en el escenario para moverlo.",
+            ))
+    }
+
+    fn avatar_thumb(image: Option<std::sync::Arc<Image>>) -> Div {
+        let mut thumb = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .w(px(44.))
+            .h(px(44.))
+            .rounded(px(10.))
+            .bg(ui::settings_well())
+            .border_1()
+            .border_color(ui::settings_card_border())
+            .overflow_hidden();
+        if let Some(image) = image {
+            thumb = thumb.child(
+                img(image)
+                    .w(px(40.))
+                    .h(px(40.))
+                    .object_fit(ObjectFit::Contain),
+            );
+        } else {
+            thumb = thumb.child(
+                div()
+                    .text_xs()
+                    .text_color(ui::settings_faint())
+                    .child("PNG"),
+            );
+        }
+        thumb
+    }
+
+    fn avatar_row(
+        slot: AvatarSlot,
+        current: Option<&str>,
+        thumb: Option<std::sync::Arc<Image>>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let file = current
+            .map(|path| path.rsplit('/').next().unwrap_or(path).to_string())
+            .unwrap_or_else(|| "Sin imagen".to_string());
+        let pick_id = match slot {
+            AvatarSlot::Closed => "pick-closed",
+            AvatarSlot::Open => "pick-open",
+        };
+
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .py(px(6.))
+            .child(Self::avatar_thumb(thumb))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(ui::settings_text())
+                            .child(slot.title()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(ui::settings_faint())
+                            .truncate()
+                            .child(file),
+                    ),
+            )
+            .child(
+                ui::settings_button(pick_id, Some("icons/photo-plus.svg"), "Elegir").on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.pick_png(slot, cx);
+                    }),
+                ),
             )
     }
 
-    /// Muestra del color de cada fondo (el personalizado, el elegido).
-    fn background_dot(option: StageBackground, stage: &StageSettings) -> Div {
+    fn background_tile(
+        option: StageBackground,
+        selected: bool,
+        stage: &StageSettings,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let color = match option {
             StageBackground::Transparent => rgba(0x00000000),
             StageBackground::Green => ui::chroma_green(),
@@ -1265,14 +1457,47 @@ impl SettingsView {
             StageBackground::Checker => ui::checker_light(),
             StageBackground::Custom => rgb(custom_hex(stage)),
         };
-        div()
-            .flex_shrink_0()
-            .w(px(16.))
-            .h(px(16.))
-            .rounded_md()
+        let mut tile = ui::settings_device_row(("bg-tile", option as usize), selected)
             .border_1()
-            .border_color(ui::border())
-            .bg(color)
+            .border_color(if selected {
+                ui::settings_accent()
+            } else {
+                rgba(0x00000000)
+            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .w(px(14.))
+                    .h(px(14.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(ui::settings_tile_border())
+                    .bg(color),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(if selected {
+                        ui::settings_text()
+                    } else {
+                        ui::settings_muted()
+                    })
+                    .child(option.title()),
+            );
+        if selected {
+            tile = tile.child(ui::settings_check(ui::settings_accent()));
+        }
+        tile.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                this.update_state(cx, move |state| {
+                    state.set_stage_background(option);
+                });
+            }),
+        )
     }
 }
 

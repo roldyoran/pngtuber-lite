@@ -31,8 +31,9 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
   personalizado en hexadecimal (se ingresa en hexadecimal, por ejemplo
   `#00B140`), oscuro o cuadros; rejilla opcional. El avatar se
   arrastra con el botón izquierdo y la rueda ajusta la escala.
-- Panel derecho flotante: Estado #1, Micrófono, Sensibilidad, Escena
-  (incluye color personalizado) e Interfaz (ocultar + salir).
+- Panel derecho flotante: Avatar, Audio, Escena y Aplicación (variante B ·
+  Áreas). Audio junta Micrófono y Sensibilidad con sub-rótulos; cada grupo
+  muestra su resumen en la cabecera y se pliega sin perder controles.
 - Barra superior flotante: marca, estado #1, HABLANDO y Ocultar interfaz.
 - Con la interfaz oculta (botón o clic derecho) solo quedan el avatar y
   el fondo: transparente real sin filtros, o chroma + `Chroma Key`.
@@ -90,6 +91,68 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
   y color de éxito al hablar.
 - `notice(message, color)`: aviso con tinte, descartable desde la vista.
 - `checkerboard(columns, rows)`: fondo de cuadros para el modo Cuadros.
+
+## Panel de ajustes (V1 Zinc)
+
+Cuatro grupos desplegables: Avatar, Audio, Escena y Aplicación. Audio
+contiene dos sub-bloques (Micrófono y Sensibilidad). Se conserva toda la
+funcionalidad; solo cambia la composición. La barra superior, la barra
+izquierda, el escenario y la ayuda de OBS siguen con los tokens globales
+de arriba.
+
+Los desplegables son estado de UI (`groups: [bool; 4]` en `SettingsView`):
+no se persisten en `settings.json`. En el primer arranque se abre Avatar;
+cuando ya hay dos PNG, se abre Audio. El clic va solo en la cabecera,
+nunca en el cuerpo.
+
+### Tokens del panel
+
+| Token | Valor | Uso |
+| --- | --- | --- |
+| `settings_panel` | `#09090b` 95 % | fondo del panel |
+| `settings_panel_border` | `#ffffff` 10 % | borde del panel |
+| `settings_card` | `#ffffff` 4 % | tarjetas/grupos |
+| `settings_card_border` | `#ffffff` 9 % | borde de tarjetas |
+| `settings_line` | `#ffffff` 7 % | separadores |
+| `settings_text` | `#fafafa` | texto principal |
+| `settings_muted` | `#a1a1aa` | texto secundario |
+| `settings_faint` | `#71717a` | pistas y resúmenes |
+| `settings_accent` | `#fafafa` | botón principal y switch encendido |
+| `settings_accent_ink` | `#18181b` | texto sobre el acento |
+| `settings_ghost` | `#ffffff` 4 % | fondos fantasma |
+| `settings_well` | `#ffffff` 4 % | pozos (miniaturas, hexadecimal) |
+| `settings_selected` | `#ffffff` 8 % | fila elegida y pista del medidor |
+| `settings_hover` | `#ffffff` 5 % | hover de cabeceras |
+| `settings_tile` | `#ffffff` 6 % | pastilla de icono |
+| `settings_tile_border` | `#ffffff` 12 % | borde de pastilla |
+| `settings_danger_bg` | `#f87171` 5 % | zona roja |
+| `settings_danger_border` | `#f87171` 28 % | borde de zona roja |
+
+Semánticos reutilizados: `success()`, `warning()` y `danger()`.
+
+### Piezas del panel
+
+- `settings_group_header(id, icon, title, summary, dot, open)`: cabecera de
+  52 px con pastilla de 28 px, icono de 16 px, título `text_sm` semibold,
+  resumen `text_xs` con `truncate()`, punto opcional de 5 px y chevron de
+  14 px (`chevron-up` abierto, `chevron-down` cerrado).
+- `settings_group_body()`: cuerpo con `p(9)`, `gap_2` y separador superior.
+- `settings_sub_label(icon, text)`: rótulo de sub-bloque con icono de 12 px.
+- `settings_switch(id, on)`: 36×20, knob de 16; encendido `settings_accent()`
+  con knob `settings_accent_ink()`, apagado `rgba(0xffffff1a)`.
+- `settings_device_row(id, selected)` + `settings_radio(selected)` +
+  `settings_check(color)`: fila de 36 px para micrófonos; el tile de fondo
+  (`background_tile` en `view.rs`) la reutiliza con muestra de 14 px.
+- `settings_meter(fill, threshold, speaking)`: pista tenue, relleno claro
+  (o `success()` al hablar) y umbral ámbar de 2 px con punto de 6 px.
+- `settings_button()` / `settings_ghost_button()` / `settings_icon_button()`
+  / `settings_danger_button()`: acciones del panel, con icono Tabler opcional.
+- `settings_segmented()` / `settings_segment()`: presets Baja/Media/Alta.
+- `settings_value_badge()` / `settings_divider()` / `settings_label()` /
+  `settings_hint()` / `settings_panel_label()`: apoyo del panel.
+
+Radios del panel: 18 px (panel), 12 px (grupo), 8–10 px (tiles y controles).
+El vidrio se logra con tarjetas translúcidas y bordes, sin sombras.
 
 ## Reglas
 
