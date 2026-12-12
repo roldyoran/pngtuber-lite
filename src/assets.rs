@@ -78,6 +78,10 @@ const ICONS: &[(&str, &[u8])] = &[
     ),
     ("icons/help.svg", include_bytes!("../assets/icons/help.svg")),
     ("icons/x.svg", include_bytes!("../assets/icons/x.svg")),
+    (
+        "icons/diamond.svg",
+        include_bytes!("../assets/icons/diamond.svg"),
+    ),
 ];
 
 impl AssetSource for Embedded {

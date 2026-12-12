@@ -145,6 +145,18 @@ impl AppState {
         self.apply_audio();
     }
 
+    /// Ajusta la sensibilidad al arrastrar el rombo del medidor vertical.
+    /// No persiste en cada píxel: la vista guarda al soltar el botón,
+    /// igual que con el arrastre del avatar.
+    pub fn set_sensitivity_live(&mut self, sensitivity: u8) {
+        let sensitivity = sensitivity.min(100);
+        if self.settings.audio.sensitivity == sensitivity {
+            return;
+        }
+        self.settings.audio.sensitivity = sensitivity;
+        self.apply_audio();
+    }
+
     pub fn set_stage_background(&mut self, background: StageBackground) {
         if self.settings.stage.background == background {
             return;

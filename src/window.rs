@@ -14,7 +14,7 @@ use crate::features::settings::SettingsView;
 /// Título único de la ventana, para distinguirla en OBS.
 pub const MAIN_TITLE: &str = "PNGTuber Lite";
 /// Tamaño inicial de la ventana única. Cabe en 1366×768 con aire para
-/// la barra superior.
+/// el menú y el medidor.
 pub fn main_bounds(cx: &mut App) -> Bounds<Pixels> {
     Bounds::centered(None, size(px(1120.), px(700.)), cx)
 }

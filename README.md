@@ -43,23 +43,24 @@ Actions.
 
 ## Primer arranque
 
-La app abre la ventana única: escenario en el centro, escena a la izquierda
-y estado/micrófono/sensibilidad a la derecha.
+La app abre la ventana única: escenario en el centro, menú con todos los
+ajustes a la izquierda y medidor de nivel a la derecha.
 
-1. En **Estado #1**, elige el PNG de boca cerrada y el de boca abierta. El
-   avatar del escenario cambia al ritmo de tu voz.
-2. En **Micrófono**, elige el dispositivo (o deja el predeterminado del
+1. En el menú **Avatar**, elige el PNG de boca cerrada y el de boca abierta.
+   El avatar del escenario cambia al ritmo de tu voz.
+2. En **Micrófono** (grupo Audio o botón de micrófono abajo a la derecha,
+   que abre la modal), elige el dispositivo (o deja el predeterminado del
    sistema) y comprueba que el estado diga *Escuchando*.
-3. En **Sensibilidad**, habla y observa el medidor: la rayita ámbar es el
-   umbral. Ajustá con −/+ o los presets hasta que la etiqueta cambie entre
-   `SILENCIO` y `HABLANDO` con tu voz normal, sin abrirse con ruido de
-   fondo.
+3. En **Sensibilidad**, habla y observa el medidor vertical: el rombo
+   ámbar marca el nivel al que la boca se abre. Arrastrá el rombo, o usá
+   −/+ y los presets, hasta que la etiqueta cambie entre `SILENCIO` y
+   `HABLANDO` con tu voz normal, sin abrirse con ruido de fondo.
 4. Arrastrá el avatar en el escenario para colocarlo y usá la rueda para su
    tamaño. Elegí el fondo: transparente (solo sale el personaje), verde,
    azul, magenta, personalizado (ingresá el color en hexadecimal) o cuadros.
-5. Para transmitir, ocultá la interfaz (botón **Ocultar interfaz**, en la
-   barra superior o en **Interfaz**, o clic derecho en el escenario). En
-   OBS solo aparecerá el personaje; clic derecho para traerla de vuelta.
+5. Para transmitir, ocultá la interfaz (botón del ojo abajo a la izquierda,
+   en **Aplicación**, o clic derecho en el escenario). En OBS solo aparecerá
+   el personaje; clic derecho para traerla de vuelta.
 
 Los cambios se guardan solos en `%APPDATA%\pngtuber-lite\settings.json`,
 junto a una copia de los PNG en `avatars\`.
@@ -68,17 +69,19 @@ junto a una copia de los PNG en `avatars\`.
 
 - **Mover:** botón izquierdo sobre el avatar, dentro del escenario.
 - **Tamaño:** rueda del ratón sobre el escenario.
-- **Ocultar interfaz:** botón en la barra superior, en **Interfaz** o clic
+- **Ocultar interfaz:** ojo abajo a la izquierda, en **Aplicación** o clic
   derecho en el escenario. Solo queda el personaje sobre fondo
   transparente: ideal para OBS. Clic derecho para mostrarla de nuevo.
-- **Fondo:** botón **B** de la barra izquierda (rota transparente → verde →
-  azul → magenta → oscuro → cuadros → personalizado), o en **Escena**:
-  lista de fondos y campo hexadecimal (ingresá el color en hexadecimal,
-  con o sin #, por ejemplo `#00B140` o `00B140`).
-- **Rejilla:** botón **#** para la guía de centrado.
-- **Micrófono:** botón **M** para activar o silenciar la detección.
-- **Ayuda OBS:** botón **?** con los pasos de captura.
-- **Salir del todo:** botón **Salir de la app** en **Interfaz**.
+- **Fondo:** en **Escena**: lista de fondos y campo hexadecimal (ingresá el
+  color en hexadecimal, con o sin #, por ejemplo `#00B140` o `00B140`).
+- **Rejilla:** interruptor en **Escena** para la guía de centrado.
+- **Micrófono:** interruptor en **Audio**; el botón de micrófono abajo a la
+  derecha abre la modal para elegir el dispositivo.
+- **Sensibilidad:** arrastrando el rombo del medidor vertical, o con −/+ y
+  los presets en **Audio**.
+- **Ayuda OBS:** botón **?** en la cabecera del menú, con los pasos de
+  captura.
+- **Salir del todo:** botón **Salir de la app** en **Aplicación**.
 
 ## Captura en OBS
 

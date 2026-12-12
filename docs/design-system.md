@@ -8,38 +8,43 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│ · P PNGTuber Lite · estado #1 · HABLANDO · [Ocultar] ·  (flota)
-│ [M]                                                          │
-│ [#]              E S C E N A R I O                           │ [Estado #1]
-│ [B]   medidor ┃  avatar arrastrable          [Ocultar]       │ [Micrófono]
-│ [C]                                                          │ [Sensib.]
-│ [?]     dB · ━━━━━●━━━ · HABLANDO              (flota)       │ [Escena]
-│                                                              │ [Interfaz]
+│ [M E N Ú                                    ]      0 dB      │
+│ [P PNGTuber Lite · HABLANDO · ?]           ┃       │ [Medidor]
+│ [Avatar                                   ]      ┃ rombo   │
+│ [Audio                                    ]      ┃       │ [Micrófono]
+│ [Escena                                   ]     −60 dB     │ (modal)
+│ [Aplicación                               ]      −42 dB    │
+│ [👁 Ocultar interfaz                      ]                │
+│        E S C E N A R I O (avatar centrado)                  │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- Todo flota sobre el escenario a pantalla completa: barra superior,
-  barra izquierda, panel derecho y barra de nivel. Clic derecho alterna.
+- Todo flota sobre el escenario a pantalla completa: menú a la
+  izquierda, medidor vertical a la derecha y los dos botones de esquina.
+  Clic derecho en el escenario alterna la interfaz.
 - Con la interfaz oculta solo quedan el avatar y el fondo: es lo que
   captura OBS (transparente real o chroma + `Chroma Key`).
-```
 
-- Barra izquierda flotante: mismo vidrio que el panel (`settings_rail`,
-  radio 14). Botones `settings_rail_button` de 56 px (icono Tabler 18 px +
-  etiqueta): MIC, REJILLA, fondo (muestra el actual y rota), CENTRAR
-  y AYUDA.
+- Menú izquierdo flotante (320 px, mismo vidrio que el panel, radio 18):
+  cabecera con marca `settings_brand`, título, chip de estado
+  (`HABLANDO`/`SILENCIO`…) y botón de ayuda; debajo, los grupos Avatar,
+  Audio, Escena y Aplicación (variante B · Áreas) con scroll propio.
+  Audio junta Micrófono y Sensibilidad con sub-rótulos; cada grupo
+  muestra su resumen en la cabecera y se pliega sin perder controles.
+- Botón de esquina inferior izquierdo (`settings_corner_button`, icono
+  `eye-off` + «Ocultar interfaz»): oculta toda la interfaz; clic derecho
+  en el escenario la devuelve.
+- Medidor vertical derecho (72 px): pista con relleno verde, zona ámbar
+  sobre el umbral y rombo ámbar (`settings_vertical_meter`) en el nivel
+  que abre la boca. El rombo se arrastra para cambiar la sensibilidad;
+  debajo van las lecturas `0 dB`, `−60 dB`, el nivel actual y el umbral.
+- Botón de esquina inferior derecho (`settings_corner_button`, icono de
+  micrófono teñido según el estado): abre la modal de micrófono para
+  elegir el dispositivo, sin tapar el escenario.
 - Escenario a pantalla completa: fondo transparente, chroma, color
   personalizado en hexadecimal (se ingresa en hexadecimal, por ejemplo
   `#00B140`), oscuro o cuadros; rejilla opcional. El avatar se
   arrastra con el botón izquierdo y la rueda ajusta la escala.
-- Panel derecho flotante: Avatar, Audio, Escena y Aplicación (variante B ·
-  Áreas). Audio junta Micrófono y Sensibilidad con sub-rótulos; cada grupo
-  muestra su resumen en la cabecera y se pliega sin perder controles.
-- Barra superior flotante: mismo vidrio que el panel (`settings_topbar`,
-  radio 14). Marca `settings_brand`, chips de estado y
-  `settings_ghost_button` con `eye-off` para ocultar la interfaz.
-- Con la interfaz oculta (botón o clic derecho) solo quedan el avatar y
-  el fondo: transparente real sin filtros, o chroma + `Chroma Key`.
 
 ## Tokens
 
@@ -78,8 +83,9 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
   Las filas ponen su padding; `card_body()` añade `p(16)` y `gap_4`.
 - `rail_button(id, glyph, label, active)`: botón de la barra izquierda,
   glifo ASCII en negrita + etiqueta tenue; el activo lleva fondo y borde.
-- `vertical_meter(fill, threshold, speaking)`: medidor vertical de 10 px con
-  relleno, umbral ámbar y color de éxito al hablar.
+- `settings_vertical_meter(fill, threshold, speaking)`: medidor vertical
+  de 14 px con relleno verde, zona ámbar sobre el umbral y rombo ámbar en
+  el umbral de apertura de la boca (arrastrable desde la vista).
 - `stage_grid(columns, rows)`: líneas verticales y horizontales sobre el
   escenario, debajo del avatar.
 - `row()`: 52 px, padding horizontal 12, radio `md`.
@@ -99,9 +105,9 @@ la composición sigue a `gentle-shell-gpui`. Todo sale de `src/shared/ui.rs`.
 
 Cuatro grupos desplegables: Avatar, Audio, Escena y Aplicación. Audio
 contiene dos sub-bloques (Micrófono y Sensibilidad). Se conserva toda la
-funcionalidad; solo cambia la composición. La barra superior, la barra
-izquierda, el escenario y la ayuda de OBS siguen con los tokens globales
-de arriba.
+funcionalidad; solo cambia la composición. El menú, el medidor vertical,
+los botones de esquina, la modal de micrófono, el escenario y la ayuda de
+OBS siguen con los tokens globales de arriba.
 
 Los desplegables son estado de UI (`groups: [bool; 4]` en `SettingsView`):
 no se persisten en `settings.json`. En el primer arranque se abre Avatar;
@@ -157,21 +163,25 @@ Semánticos reutilizados: `success()`, `warning()` y `danger()`.
 Radios del panel: 18 px (panel), 12 px (grupo), 8–10 px (tiles y controles).
 El vidrio se logra con tarjetas translúcidas y bordes, sin sombras.
 
-### Barras flotantes (V1 Zinc)
+### Esquinas flotantes (V1 Zinc)
 
-La barra superior y la izquierda usan el mismo vidrio que el panel:
+Los botones de esquina usan el mismo vidrio que el panel:
 `settings_panel()` + `settings_panel_border()`, radio 14.
 
-- `settings_topbar()`: fila con marca `settings_brand()` (pastilla 24 px,
-  radio 8), chips de estado y `settings_ghost_button` con `eye-off`.
-- `settings_rail()`: columna de 72 px con botones `settings_rail_button`
-  de 56 px (icono Tabler 18 px + etiqueta `text_xs`): `microphone`,
-  `grid-3x3`, `palette`, `crosshair` y `help`. El activo lleva fondo
-  `settings_selected()` y borde; el resto, hover tenue.
+- `settings_corner_button()`: fila de 52 px con icono Tabler de 18 px +
+  etiqueta `text_xs`. Debajo del menú va el de `eye-off` («Ocultar
+  interfaz», a ancho del menú); debajo del medidor, el de micrófono
+  («MIC», teñido según el estado de audio), que abre la modal de
+  micrófono. El activo lleva fondo `settings_selected()` y borde.
+- Modal de micrófono: tarjeta de 360 px con el vidrio del panel
+  (radio 18), cabecera con tile `microphone.svg`, cierre con `x.svg` y
+  el bloque de micrófono (interruptor, lista, estado y errores) con
+  identificadores propios (`mic-modal-*`).
 - Diálogo de ayuda: tarjeta de 360 px con el vidrio del panel (radio 18),
   cabecera con tile `help.svg` y cierre con `x.svg`, 4 pasos numerados
   con `settings_step_number` (pastilla 24 px, radio 8) y botón
-  `Entendido` que la cierra.
+  `Entendido` que la cierra. Se abre desde el botón de ayuda de la
+  cabecera del menú.
 
 ## Reglas
 
@@ -191,7 +201,7 @@ La barra superior y la izquierda usan el mismo vidrio que el panel:
 7. El escenario es transparente por píxel (`Transparent`) o un chroma
    sólido a elegir (verde, azul, magenta o personalizado en hexadecimal). La
    rejilla y los medidores flotan por encima solo con la interfaz visible.
-8. El panel derecho flota con su propio scroll; el escenario ocupa toda
+8. El menú izquierdo flota con su propio scroll; el escenario ocupa toda
    el área cliente. Ninguna sección puede quedar cortada.
 9. Cerrar la ventana sale de toda la app: `on_window_should_close` llama a
    `cx.quit()`. **Salir de la app** hace lo mismo.

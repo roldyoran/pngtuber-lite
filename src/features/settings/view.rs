@@ -1,11 +1,11 @@
-//! Ventana única estilo Veadotube Mini: escenario + barras laterales.
+//! Ventana única estilo Veadotube Mini: escenario + menú + medidor.
 //!
-//! Todo ocurre en una sola pantalla: a la izquierda la barra de escena
-//! (micrófono, rejilla, fondo, encuadre y ayuda), en el centro el escenario
-//! con el avatar —lo que se ve es lo que sale en OBS— y a la derecha el
-//! panel de estado, micrófono, sensibilidad y escena. Sin overlay separado,
-//! sin mostrar/ocultar: el avatar se arrastra directo en el escenario y la
-//! rueda ajusta su tamaño.
+//! Todo ocurre en una sola pantalla: a la izquierda el menú alto con los
+//! cuatro grupos (avatar, audio, escena, aplicación), en el centro el
+//! escenario con el avatar —lo que se ve es lo que sale en OBS— y a la
+//! derecha el medidor vertical de nivel con el rombo del umbral que abre
+//! la boca. Sin overlay separado, sin mostrar/ocultar: el avatar se
+//! arrastra directo en el escenario y la rueda ajusta su tamaño.
 //!
 //! Sin botón "Guardar": cada control confirma su cambio, lo persiste y avisa
 //! al resto de la aplicación. Todos los controles son piezas de
@@ -42,13 +42,18 @@ const GROUP_APP: usize = 3;
 
 pub struct SettingsView {
     state: Entity<AppState>,
-    right_scroll: ScrollHandle,
+    menu_scroll: ScrollHandle,
     /// Nivel suavizado que se dibuja; el audio solo guarda el instantáneo.
     display_db: f32,
     /// Arrastre del avatar en curso: última posición del cursor.
     avatar_drag: Option<Point<Pixels>>,
+    /// Arrastre del rombo del umbral en curso: posición al soltar el
+    /// botón y sensibilidad de partida, para mover en relativo.
+    threshold_drag: Option<(Point<Pixels>, f32)>,
     /// Muestra la ayuda de OBS sobre el escenario.
     show_help: bool,
+    /// Muestra la modal para elegir el micrófono.
+    show_mic_modal: bool,
     /// La interfaz flota sobre el escenario. Oculta, solo queda el avatar
     /// para que OBS capture únicamente al personaje.
     show_ui: bool,
@@ -146,10 +151,12 @@ impl SettingsView {
 
         Self {
             state,
-            right_scroll: ScrollHandle::new(),
+            menu_scroll: ScrollHandle::new(),
             display_db: METER_FLOOR_DB,
             avatar_drag: None,
+            threshold_drag: None,
             show_help: false,
+            show_mic_modal: false,
             show_ui: true,
             groups,
             hex_input,
@@ -286,120 +293,305 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Barra superior flotante: marca, estado y ocultar interfaz.
-    /// Mismo vidrio que el panel de ajustes.
-    fn top_bar(&self, cx: &mut Context<Self>) -> Div {
-        let (state_text, state_color) = {
+    /// Chip de estado de audio para la cabecera del menú.
+    fn audio_chip(&self, cx: &mut Context<Self>) -> (&'static str, Rgba) {
+        let state = self.state.read(cx);
+        match &state.audio_status {
+            AudioStatus::Running(_) if state.mouth_open => ("HABLANDO", ui::success()),
+            AudioStatus::Running(_) => ("SILENCIO", ui::settings_faint()),
+            AudioStatus::Starting => ("CONECTANDO", ui::warning()),
+            AudioStatus::Error(_) => ("ERROR", ui::danger()),
+            AudioStatus::Stopped => ("APAGADO", ui::settings_faint()),
+        }
+    }
+
+    /// Columna izquierda: el menú alto con todos los grupos y, debajo,
+    /// el botón de esquina para ocultar o mostrar la interfaz.
+    fn left_column(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .absolute()
+            .left(px(12.))
+            .top(px(12.))
+            .bottom(px(12.))
+            .w(px(320.))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(self.left_menu(cx))
+            .child(
+                ui::settings_corner_button(
+                    "corner-hide-ui",
+                    "icons/eye-off.svg",
+                    "Ocultar interfaz",
+                    ui::settings_muted(),
+                    false,
+                )
+                .flex_shrink_0()
+                .w_full()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_ui(cx)),
+                ),
+            )
+    }
+
+    /// Columna derecha: medidor vertical de nivel con el rombo del
+    /// umbral (arrastrable: cambia la sensibilidad) y, debajo, el botón
+    /// de esquina del micrófono que abre la modal de dispositivos.
+    fn right_column(&self, cx: &mut Context<Self>, viewport_height: f32) -> Div {
+        let (sensitivity, mouth_open, status) = {
             let state = self.state.read(cx);
-            match &state.audio_status {
-                AudioStatus::Running(_) if state.mouth_open => ("HABLANDO", ui::success()),
-                AudioStatus::Running(_) => ("SILENCIO", ui::settings_faint()),
-                AudioStatus::Starting => ("CONECTANDO", ui::warning()),
-                AudioStatus::Error(_) => ("ERROR", ui::danger()),
-                AudioStatus::Stopped => ("APAGADO", ui::settings_faint()),
-            }
+            (
+                state.settings.audio.sensitivity,
+                state.mouth_open,
+                state.audio_status.clone(),
+            )
         };
+        let running = matches!(status, AudioStatus::Running(_));
+        let threshold_db = Vad::threshold_db(sensitivity);
+        let level = if running {
+            db_fraction(self.display_db)
+        } else {
+            0.0
+        };
+        let speaking = running && mouth_open;
+        let db_text = if running {
+            format_db(self.display_db)
+        } else {
+            "—".to_string()
+        };
+        let mic_color = match &status {
+            AudioStatus::Running(_) => ui::success(),
+            AudioStatus::Starting => ui::warning(),
+            AudioStatus::Error(_) => ui::danger(),
+            AudioStatus::Stopped => ui::settings_faint(),
+        };
+        // Alto aproximado de la pista: alto de ventana menos márgenes,
+        // el botón del micrófono y las etiquetas del panel. Solo se usa
+        // para convertir el arrastre del rombo a sensibilidad.
+        let track_px = (viewport_height - 194.0).max(120.0);
 
         div()
             .absolute()
+            .right(px(12.))
             .top(px(12.))
-            .left(px(88.))
-            .right(px(336.))
+            .bottom(px(12.))
+            .w(px(72.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(10.))
             .child(
-                ui::settings_topbar()
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_2()
+                    .px(px(10.))
+                    .py(px(10.))
+                    .rounded(px(14.))
+                    .bg(ui::settings_panel())
+                    .border_1()
+                    .border_color(ui::settings_panel_border())
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(ui::settings_faint())
+                            .child("0 dB"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .cursor_move()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                                    let start =
+                                        this.state.read(cx).settings.audio.sensitivity as f32;
+                                    this.threshold_drag = Some((event.position, start));
+                                }),
+                            )
+                            .on_mouse_move(cx.listener(
+                                move |this, event: &MouseMoveEvent, _, cx| {
+                                    let Some((start_pos, start_sens)) = this.threshold_drag else {
+                                        return;
+                                    };
+                                    if event.pressed_button != Some(MouseButton::Left) {
+                                        return;
+                                    }
+                                    let dy = f32::from(event.position.y) - f32::from(start_pos.y);
+                                    let next = sensitivity_from_drag(start_sens, dy, track_px);
+                                    this.state.update(cx, |state, cx| {
+                                        state.set_sensitivity_live(next);
+                                        cx.notify();
+                                    });
+                                },
+                            ))
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                                    if this.threshold_drag.take().is_some() {
+                                        this.state.update(cx, |state, _| state.persist());
+                                    }
+                                }),
+                            )
+                            .on_mouse_up_out(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                                    if this.threshold_drag.take().is_some() {
+                                        this.state.update(cx, |state, _| state.persist());
+                                    }
+                                }),
+                            )
+                            .child(ui::settings_vertical_meter(
+                                level,
+                                db_fraction(threshold_db),
+                                speaking,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(ui::settings_faint())
+                            .child("−60 dB"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if speaking {
+                                ui::success()
+                            } else {
+                                ui::settings_text()
+                            })
+                            .child(db_text),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(ui::warning())
+                            .child(format_db(threshold_db)),
+                    ),
+            )
+            .child(
+                ui::settings_corner_button(
+                    "corner-mic",
+                    "icons/microphone.svg",
+                    "MIC",
+                    mic_color,
+                    self.show_mic_modal,
+                )
+                .flex_shrink_0()
+                .w_full()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.show_mic_modal = !this.show_mic_modal;
+                        cx.notify();
+                    }),
+                ),
+            )
+    }
+
+    /// Modal para elegir el micrófono: la misma pieza del grupo Audio,
+    /// con otra copia de identificadores. Se abre desde el botón de
+    /// esquina inferior derecho.
+    fn mic_modal(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let status = self.state.read(cx).audio_status.clone();
+        let (summary, _) = Self::audio_summary(settings, &status);
+        div()
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .w_full()
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x000000aa))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(360.))
+                    .rounded(px(18.))
+                    .bg(ui::settings_panel())
+                    .border_1()
+                    .border_color(ui::settings_panel_border())
+                    .overflow_hidden()
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap_2()
-                            .min_w_0()
-                            .child(ui::settings_brand())
-                            .child(ui::chip("estado #1", ui::settings_muted()))
-                            .child(ui::chip(state_text, state_color)),
+                            .gap(px(9.))
+                            .px(px(10.))
+                            .py(px(9.))
+                            .border_b_1()
+                            .border_color(ui::settings_line())
+                            .child(ui::settings_icon_tile("icons/microphone.svg"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(1.))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(ui::settings_text())
+                                            .child("Micrófono"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(ui::settings_faint())
+                                            .truncate()
+                                            .child(summary),
+                                    ),
+                            )
+                            .child(
+                                ui::settings_icon_button("mic-modal-close", "icons/x.svg")
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                            this.show_mic_modal = false;
+                                            cx.notify();
+                                        }),
+                                    ),
+                            ),
                     )
                     .child(
-                        ui::settings_ghost_button(
-                            "hide-ui",
-                            Some("icons/eye-off.svg"),
-                            "Ocultar interfaz",
-                        )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, _, cx| this.toggle_ui(cx)),
-                        ),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .p(px(9.))
+                            .child(self.mic_block(settings, cx, true))
+                            .child(
+                                ui::settings_button("mic-modal-done", None, "Listo")
+                                    .w_full()
+                                    .justify_center()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                            this.show_mic_modal = false;
+                                            cx.notify();
+                                        }),
+                                    ),
+                            ),
                     ),
             )
-    }
-
-    /// Barra lateral izquierda con el vidrio del panel: iconos Tabler.
-    fn left_rail(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
-        let mic_on = settings.audio.enabled;
-        let grid_on = settings.stage.show_grid;
-
-        div().absolute().left(px(12.)).top(px(12.)).child(
-            ui::settings_rail()
-                .child(
-                    ui::settings_rail_button("rail-mic", "icons/microphone.svg", "MIC", mic_on)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                let next = !this.state.read(cx).settings.audio.enabled;
-                                this.update_state(cx, move |state| {
-                                    state.set_audio_enabled(next);
-                                });
-                            }),
-                        ),
-                )
-                .child(
-                    ui::settings_rail_button("rail-grid", "icons/grid-3x3.svg", "REJILLA", grid_on)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                let next = !this.state.read(cx).settings.stage.show_grid;
-                                this.update_state(cx, move |state| state.set_show_grid(next));
-                            }),
-                        ),
-                )
-                .child(
-                    ui::settings_rail_button(
-                        "rail-bg",
-                        "icons/palette.svg",
-                        settings.stage.background.title(),
-                        true,
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            this.update_state(cx, |state| state.cycle_stage_background());
-                        }),
-                    ),
-                )
-                .child(
-                    ui::settings_rail_button("rail-fit", "icons/crosshair.svg", "CENTRAR", false)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                this.update_state(cx, |state| state.reset_avatar_view());
-                            }),
-                        ),
-                )
-                .child(
-                    ui::settings_rail_button(
-                        "rail-help",
-                        "icons/help.svg",
-                        "AYUDA",
-                        self.show_help,
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            this.show_help = !this.show_help;
-                            cx.notify();
-                        }),
-                    ),
-                ),
-        )
     }
 
     fn stage_background_color(stage: &StageSettings) -> Rgba {
@@ -545,7 +737,7 @@ impl SettingsView {
                             .text_xs()
                             .text_center()
                             .text_color(ui::fg())
-                            .child("Importá boca cerrada y abierta en Estado #1 →"),
+                            .child("Importá boca cerrada y abierta en el menú Avatar"),
                     )
                     .child(
                         div()
@@ -645,7 +837,7 @@ impl SettingsView {
                             .child(Self::help_step(
                                 "3",
                                 "Ocultá la interfaz",
-                                "Tocá el ojo de la barra superior o hacé clic derecho en el escenario: en OBS se va a ver solo tu personaje.",
+                                "Tocá el ojo abajo a la izquierda o hacé clic derecho en el escenario: en OBS se va a ver solo tu personaje.",
                             ))
                             .child(Self::help_step(
                                 "4",
@@ -693,7 +885,9 @@ impl SettingsView {
             )
     }
 
-    fn right_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// Menú flotante de la izquierda: cabecera y los cuatro grupos con
+    /// scroll propio. La columna lo posiciona; aquí solo va el panel.
+    fn left_menu(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let settings = self.state.read(cx).settings.clone();
         let storage_error = self.state.read(cx).storage_error.clone();
 
@@ -712,36 +906,31 @@ impl SettingsView {
         }
 
         div()
-            .id("right-panel")
-            .absolute()
-            .top(px(12.))
-            .right(px(12.))
-            .bottom(px(12.))
-            .w(px(320.))
+            .id("left-menu")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
             .rounded(px(18.))
             .bg(ui::settings_panel())
             .border_1()
             .border_color(ui::settings_panel_border())
             .overflow_hidden()
+            .child(self.panel_header(cx))
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .h_full()
-                    .child(self.panel_header())
-                    .child(
-                        div()
-                            .id("right-panel-body")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.right_scroll)
-                            .child(body),
-                    ),
+                    .id("left-menu-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.menu_scroll)
+                    .child(body),
             )
     }
 
-    fn panel_header(&self) -> Div {
+    fn panel_header(&self, cx: &mut Context<Self>) -> Div {
+        let (state_text, state_color) = self.audio_chip(cx);
         div()
             .flex()
             .flex_row()
@@ -775,17 +964,26 @@ impl SettingsView {
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(ui::settings_text())
-                            .child("Ajustes"),
+                            .child("PNGTuber Lite"),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(ui::settings_faint())
-                            .child("Se guarda solo"),
+                            .child("4 áreas · Se guarda solo"),
                     ),
             )
             .child(div().flex_1())
-            .child(ui::settings_panel_label("4 áreas"))
+            .child(ui::chip(state_text, state_color))
+            .child(
+                ui::settings_icon_button("menu-help", "icons/help.svg").on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.show_help = !this.show_help;
+                        cx.notify();
+                    }),
+                ),
+            )
     }
 
     fn avatar_group(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
@@ -840,7 +1038,7 @@ impl SettingsView {
         if open {
             group = group.child(
                 ui::settings_group_body()
-                    .child(self.mic_block(settings, cx))
+                    .child(self.mic_block(settings, cx, false))
                     .child(ui::settings_divider())
                     .child(self.sensitivity_block(settings, &status, cx)),
             );
@@ -970,7 +1168,9 @@ impl SettingsView {
             ))
     }
 
-    fn mic_block(&self, settings: &Settings, cx: &mut Context<Self>) -> Div {
+    /// Bloque de micrófono: interruptor, lista de dispositivos, estado y
+    /// errores. La modal usa otra copia con identificadores propios.
+    fn mic_block(&self, settings: &Settings, cx: &mut Context<Self>, modal: bool) -> Div {
         let (devices, devices_error, audio_error, status) = {
             let state = self.state.read(cx);
             (
@@ -981,6 +1181,26 @@ impl SettingsView {
             )
         };
         let enabled = settings.audio.enabled;
+        let switch_id = if modal {
+            "audio-enabled-modal"
+        } else {
+            "audio-enabled"
+        };
+        let default_id = if modal {
+            "mic-modal-default"
+        } else {
+            "device-default"
+        };
+        let refresh_id = if modal {
+            "mic-modal-refresh"
+        } else {
+            "refresh-devices"
+        };
+        let dismiss_id = if modal {
+            "mic-modal-dismiss"
+        } else {
+            "dismiss-audio-error"
+        };
 
         let (status_text, status_color) = match &status {
             AudioStatus::Stopped => ("Micrófono apagado".to_string(), ui::settings_faint()),
@@ -991,7 +1211,7 @@ impl SettingsView {
 
         let mut list = div().flex().flex_col();
         list = list.child(Self::settings_device_entry(
-            "device-default",
+            default_id,
             None,
             "Predeterminado del sistema".to_string(),
             settings.audio.device_id.is_none(),
@@ -999,8 +1219,13 @@ impl SettingsView {
         ));
         for (index, entry) in devices.iter().take(MAX_DEVICE_ROWS).enumerate() {
             let selected = settings.audio.device_id.as_deref() == Some(entry.id.as_str());
+            let row_id: ElementId = if modal {
+                ("mic-modal-device", index).into()
+            } else {
+                ("device", index).into()
+            };
             list = list.child(Self::settings_device_entry(
-                ("device", index),
+                row_id,
                 Some(entry.id.clone()),
                 entry.name.clone(),
                 selected,
@@ -1034,7 +1259,7 @@ impl SettingsView {
                     .justify_between()
                     .gap_2()
                     .child(ui::settings_sub_label("icons/microphone.svg", "Micrófono"))
-                    .child(ui::settings_switch("audio-enabled", enabled).on_mouse_down(
+                    .child(ui::settings_switch(switch_id, enabled).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _: &MouseDownEvent, _, cx| {
                             let next = !this.state.read(cx).settings.audio.enabled;
@@ -1071,7 +1296,7 @@ impl SettingsView {
                     )
                     .child(
                         ui::settings_ghost_button(
-                            "refresh-devices",
+                            refresh_id,
                             Some("icons/refresh.svg"),
                             "Actualizar",
                         )
@@ -1100,13 +1325,12 @@ impl SettingsView {
                             .child(message),
                     )
                     .child(
-                        ui::settings_ghost_button("dismiss-audio-error", None, "Descartar")
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                    this.update_state(cx, |state| state.clear_audio_error());
-                                }),
-                            ),
+                        ui::settings_ghost_button(dismiss_id, None, "Descartar").on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                this.update_state(cx, |state| state.clear_audio_error());
+                            }),
+                        ),
                     ),
             );
         }
@@ -1175,12 +1399,6 @@ impl SettingsView {
         let value = settings.audio.sensitivity;
         let threshold = Vad::threshold_db(value);
         let running = matches!(status, AudioStatus::Running(_));
-        let level = if running {
-            db_fraction(self.display_db)
-        } else {
-            0.0
-        };
-        let threshold_fraction = db_fraction(threshold);
         let db_text = if running {
             format_db(self.display_db)
         } else {
@@ -1238,7 +1456,6 @@ impl SettingsView {
                     )
                     .child(ui::chip(state_text, state_color)),
             )
-            .child(ui::settings_meter(level, threshold_fraction, mouth_open))
             .child(
                 div()
                     .flex()
@@ -1246,7 +1463,6 @@ impl SettingsView {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(ui::settings_hint("−60 dB"))
                     .child(
                         div()
                             .flex()
@@ -1261,7 +1477,7 @@ impl SettingsView {
                                     .child(format!("Umbral {}", format_db(threshold))),
                             ),
                     )
-                    .child(ui::settings_hint("0 dB")),
+                    .child(ui::settings_hint("rombo a la derecha")),
             )
             .child(
                 div()
@@ -1294,7 +1510,7 @@ impl SettingsView {
             )
             .child(presets)
             .child(ui::settings_hint(
-                "Hablá y mirá el medidor: se llena y la boca se abre al pasar el umbral.",
+                "Hablá y mirá el medidor vertical: la boca se abre al pasar el rombo. Arrastralo para ajustar el umbral o usá estos controles.",
             ))
     }
 
@@ -1608,6 +1824,49 @@ fn format_db(db: f32) -> String {
     format!("{db:.0} dB").replace('-', "−")
 }
 
+/// Convierte el arrastre vertical del rombo en sensibilidad (0..=100).
+///
+/// Arrastrar hacia abajo baja el umbral y sube la sensibilidad. El rombo
+/// recorre los 2/3 inferiores de la pista (el umbral va de −20 dB a
+/// −60 dB sobre una escala de −60…0 dB), así que el recorrido completo
+/// de la pista equivale a 150 puntos de sensibilidad.
+fn sensitivity_from_drag(start_sensitivity: f32, dy_px: f32, track_px: f32) -> u8 {
+    let start = start_sensitivity.clamp(0.0, 100.0);
+    if !dy_px.is_finite() || !track_px.is_finite() || track_px <= 0.0 {
+        return start.round() as u8;
+    }
+    (start + dy_px / track_px * 150.0).clamp(0.0, 100.0).round() as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sensitivity_from_drag;
+
+    #[test]
+    fn arrastrar_abajo_subir_sensibilidad() {
+        // Media pista hacia abajo desde 55 llega arriba del rango útil.
+        assert!(sensitivity_from_drag(55.0, 150.0, 300.0) > 55);
+        assert_eq!(sensitivity_from_drag(55.0, 300.0, 300.0), 100);
+    }
+
+    #[test]
+    fn arrastrar_arriba_baja_sensibilidad() {
+        assert!(sensitivity_from_drag(55.0, -60.0, 300.0) < 55);
+        assert_eq!(sensitivity_from_drag(55.0, -300.0, 300.0), 0);
+    }
+
+    #[test]
+    fn sin_desplazamiento_no_cambia() {
+        assert_eq!(sensitivity_from_drag(55.0, 0.0, 300.0), 55);
+    }
+
+    #[test]
+    fn pista_invalida_devuelve_el_inicio() {
+        assert_eq!(sensitivity_from_drag(55.0, 120.0, 0.0), 55);
+        assert_eq!(sensitivity_from_drag(55.0, f32::NAN, 300.0), 55);
+    }
+}
+
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = self.state.read(cx).settings.clone();
@@ -1623,12 +1882,15 @@ impl Render for SettingsView {
             .child(self.stage(cx));
 
         if show_ui {
+            let viewport_height = f32::from(window.viewport_size().height);
             root = root
-                .child(self.top_bar(cx))
-                .child(self.left_rail(&settings, cx))
-                .child(self.right_panel(cx));
+                .child(self.left_column(cx))
+                .child(self.right_column(cx, viewport_height));
             if self.show_help {
                 root = root.child(self.obs_help(cx));
+            }
+            if self.show_mic_modal {
+                root = root.child(self.mic_modal(&settings, cx));
             }
         }
         root

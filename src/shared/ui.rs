@@ -587,35 +587,66 @@ pub fn rail_button(
         )
 }
 
-/// Medidor vertical de nivel con la marca del umbral.
+/// Medidor vertical del panel: pista tenue, zona ámbar sobre el umbral,
+/// relleno verde desde abajo y rombo ámbar en el umbral de apertura.
 ///
-/// `fill` y `threshold` van en 0..=1; `speaking` cambia el color del relleno.
-pub fn vertical_meter(fill: f32, threshold: f32, speaking: bool) -> Div {
+/// `fill` y `threshold` van en 0..=1 (0 abajo, 1 arriba). El rombo marca
+/// el nivel al que la boca se abre; la vista lo arrastra para cambiar la
+/// sensibilidad. `speaking` aclara el relleno al pasar el umbral.
+pub fn settings_vertical_meter(fill: f32, threshold: f32, speaking: bool) -> Div {
     let fill = fill.clamp(0., 1.);
+    let threshold = threshold.clamp(0., 1.);
     div()
         .relative()
-        .w(px(10.))
+        .w(px(14.))
         .h_full()
-        .rounded_full()
-        .bg(rgba(0x00000066))
-        .overflow_hidden()
         .child(
             div()
                 .absolute()
-                .left(px(0.))
-                .right(px(0.))
-                .bottom(px(0.))
-                .h(relative(fill))
-                .bg(if speaking { success() } else { chroma_green() }),
+                .inset(px(0.))
+                .rounded_full()
+                .bg(settings_selected())
+                .overflow_hidden()
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(0.))
+                        .right(px(0.))
+                        .top(px(0.))
+                        .bottom(relative(threshold))
+                        .bg(warning().opacity(0.16)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(0.))
+                        .right(px(0.))
+                        .bottom(px(0.))
+                        .h(relative(fill))
+                        .bg(if speaking { success() } else { chroma_green() }),
+                ),
         )
         .child(
             div()
                 .absolute()
                 .left(px(0.))
                 .right(px(0.))
-                .bottom(relative(threshold.clamp(0., 1.)))
+                .bottom(relative(threshold))
                 .h(px(2.))
                 .bg(warning()),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(-4.))
+                .bottom(relative(threshold))
+                .mb(px(-9.))
+                .w(px(22.))
+                .h(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(settings_icon("icons/diamond.svg", 18., warning())),
         )
 }
 
@@ -676,7 +707,7 @@ pub fn notice(message: impl Into<SharedString>, color: Rgba) -> Div {
 //
 // Superficies translúcidas sobre el fondo del panel: el vidrio se logra
 // con tarjetas y bordes, sin sombras. Los tokens globales de arriba
-// siguen siendo los de la barra superior, la barra izquierda y la ayuda.
+// siguen siendo los del menú, el medidor y la ayuda.
 
 /// Fondo del panel de ajustes.
 pub fn settings_panel() -> Rgba {
@@ -1231,28 +1262,11 @@ pub fn settings_panel_label(text: impl Into<SharedString>) -> Div {
         .child(text.into().to_uppercase())
 }
 
-// ── Barras flotantes (V1 Zinc) ─────────────────────────────────────
+// ── Esquinas flotantes (V1 Zinc) ───────────────────────────────────
 //
 // Mismo vidrio que el panel de ajustes: fondo `settings_panel()`, borde
 // `settings_panel_border()` y acento claro. La posición absoluta sigue en
 // la vista; aquí solo va el estilo.
-
-/// Contenedor de la barra superior: fila con el vidrio del panel.
-pub fn settings_topbar() -> Div {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .px(px(10.))
-        .py(px(8.))
-        .rounded(px(14.))
-        .bg(settings_panel())
-        .border_1()
-        .border_color(settings_panel_border())
-        .overflow_hidden()
-}
 
 /// Marca "P" de 24 px: pastilla de acento como la del panel.
 pub fn settings_brand() -> Div {
@@ -1269,22 +1283,6 @@ pub fn settings_brand() -> Div {
         .font_weight(FontWeight::BOLD)
         .text_color(settings_accent_ink())
         .child("P")
-}
-
-/// Contenedor de la barra lateral izquierda: columna con el vidrio del panel.
-pub fn settings_rail() -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_2()
-        .w(px(72.))
-        .py(px(8.))
-        .rounded(px(14.))
-        .bg(settings_panel())
-        .border_1()
-        .border_color(settings_panel_border())
-        .overflow_hidden()
 }
 
 /// Número de paso de la ayuda: pastilla de acento de 24 px.
@@ -1304,57 +1302,44 @@ pub fn settings_step_number(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// Botón de la barra lateral: icono Tabler de 18 px + etiqueta.
+/// Botón de esquina sobre el escenario: icono Tabler de 18 px + etiqueta.
 ///
-/// El activo lleva fondo `settings_selected()` y borde; el resto, hover
-/// tenue. `active` solo resalta: el estado real lo dice el icono y la etiqueta.
-pub fn settings_rail_button(
+/// Vive bajo el menú (izquierda, ocultar interfaz) o bajo el medidor
+/// vertical (derecha, micrófono). El ancho lo fija la vista; `active`
+/// solo resalta: el estado real lo dice el color del icono.
+pub fn settings_corner_button(
     id: impl Into<ElementId>,
     icon_path: &'static str,
     label: impl Into<SharedString>,
+    icon_color: Rgba,
     active: bool,
 ) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
-        .flex_col()
+        .flex_row()
         .items_center()
         .justify_center()
-        .gap(px(4.))
-        .w(px(56.))
-        .py(px(7.))
-        .rounded(px(10.))
+        .gap_1()
+        .h(px(52.))
+        .px(px(12.))
+        .rounded(px(14.))
         .cursor_pointer()
         .bg(if active {
             settings_selected()
         } else {
-            rgba(0x00000000)
+            settings_panel()
         })
         .border_1()
         .border_color(if active {
             settings_card_border()
         } else {
-            rgba(0x00000000)
+            settings_panel_border()
         })
+        .text_xs()
+        .text_color(settings_text())
         .hover(|style| style.bg(settings_hover()))
         .active(|style| style.bg(settings_selected()))
-        .child(settings_icon(
-            icon_path,
-            18.,
-            if active {
-                settings_text()
-            } else {
-                settings_muted()
-            },
-        ))
-        .child(
-            div()
-                .text_xs()
-                .text_color(if active {
-                    settings_text()
-                } else {
-                    settings_faint()
-                })
-                .child(label.into()),
-        )
+        .child(settings_icon(icon_path, 18., icon_color))
+        .child(label.into())
 }
