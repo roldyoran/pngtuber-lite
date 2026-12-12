@@ -1838,35 +1838,6 @@ fn sensitivity_from_drag(start_sensitivity: f32, dy_px: f32, track_px: f32) -> u
     (start + dy_px / track_px * 150.0).clamp(0.0, 100.0).round() as u8
 }
 
-#[cfg(test)]
-mod tests {
-    use super::sensitivity_from_drag;
-
-    #[test]
-    fn arrastrar_abajo_subir_sensibilidad() {
-        // Media pista hacia abajo desde 55 llega arriba del rango útil.
-        assert!(sensitivity_from_drag(55.0, 150.0, 300.0) > 55);
-        assert_eq!(sensitivity_from_drag(55.0, 300.0, 300.0), 100);
-    }
-
-    #[test]
-    fn arrastrar_arriba_baja_sensibilidad() {
-        assert!(sensitivity_from_drag(55.0, -60.0, 300.0) < 55);
-        assert_eq!(sensitivity_from_drag(55.0, -300.0, 300.0), 0);
-    }
-
-    #[test]
-    fn sin_desplazamiento_no_cambia() {
-        assert_eq!(sensitivity_from_drag(55.0, 0.0, 300.0), 55);
-    }
-
-    #[test]
-    fn pista_invalida_devuelve_el_inicio() {
-        assert_eq!(sensitivity_from_drag(55.0, 120.0, 0.0), 55);
-        assert_eq!(sensitivity_from_drag(55.0, f32::NAN, 300.0), 55);
-    }
-}
-
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = self.state.read(cx).settings.clone();
@@ -1894,5 +1865,34 @@ impl Render for SettingsView {
             }
         }
         root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sensitivity_from_drag;
+
+    #[test]
+    fn arrastrar_abajo_subir_sensibilidad() {
+        // Media pista hacia abajo desde 55 llega arriba del rango útil.
+        assert!(sensitivity_from_drag(55.0, 150.0, 300.0) > 55);
+        assert_eq!(sensitivity_from_drag(55.0, 300.0, 300.0), 100);
+    }
+
+    #[test]
+    fn arrastrar_arriba_baja_sensibilidad() {
+        assert!(sensitivity_from_drag(55.0, -60.0, 300.0) < 55);
+        assert_eq!(sensitivity_from_drag(55.0, -300.0, 300.0), 0);
+    }
+
+    #[test]
+    fn sin_desplazamiento_no_cambia() {
+        assert_eq!(sensitivity_from_drag(55.0, 0.0, 300.0), 55);
+    }
+
+    #[test]
+    fn pista_invalida_devuelve_el_inicio() {
+        assert_eq!(sensitivity_from_drag(55.0, 120.0, 0.0), 55);
+        assert_eq!(sensitivity_from_drag(55.0, f32::NAN, 300.0), 55);
     }
 }
