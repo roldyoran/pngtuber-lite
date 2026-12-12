@@ -21,6 +21,10 @@ siempre. No ejecutes `cargo check`, `clippy` ni `build` en local.
   antes de cada push, contrasta las firmas con `~/.cargo/registry` o docs.rs.
 - **Diseño:** tokens y piezas de `src/shared/ui.rs`; nada de colores, bordes,
   radios o alturas sueltas. Detalles en `docs/design-system.md`.
+- **Iconos SVG:** todo icono viene de Tabler Icons (https://tabler.io/icons),
+  tal cual se descarga (24×24, `stroke="currentColor"`); prohibido dibujar
+  paths SVG a mano. Se guarda en `assets/icons/` y se registra en
+  `src/assets.rs`.
 - **Sin componentes de terceros:** `gpui-kit` va con `default-features = false`.
   El campo hexadecimal usa el `Input` base, sin `gpui-component`.
   No añadas `gpui-kit-assets`, `tray-icon` ni frameworks UI.
